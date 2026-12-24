@@ -285,14 +285,75 @@ const videoItem = j => ({
       button('Reprendre ce prompt', () => { $('prompt').value = j.prompt; $('detail').close(); go('video'); }),
       button('Supprimer', () => remove('/api/sequence/supprimer', j.id, 'cette séquence'), 'danger'))); },
 });
+// reporte les couleurs du modèle sur la photo fidèle : seuls les tons changent, rien n'est redessiné
+const loadImage = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('Image illisible.')); i.src = src; });
+function pixels(img, max) {
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const cv = el('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+  const ctx = cv.getContext('2d'); ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  return { cv, ctx, data: ctx.getImageData(0, 0, cv.width, cv.height) };
+}
+const ycc = (d, i) => [0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], -0.1687 * d[i] - 0.3313 * d[i + 1] + 0.5 * d[i + 2], 0.5 * d[i] - 0.4187 * d[i + 1] - 0.0813 * d[i + 2]];
+function stats(d) {
+  const sum = [0, 0, 0], sq = [0, 0, 0]; let n = 0;
+  for (let i = 0; i < d.length; i += 16, n++) ycc(d, i).forEach((v, c) => { sum[c] += v; sq[c] += v * v; });
+  return sum.map((v, c) => ({ mean: v / n, sd: Math.sqrt(Math.max(0, sq[c] / n - (v / n) ** 2)) }));
+}
+function colorize(baseImg, modelStats, max, o) {
+  const { cv, ctx, data } = pixels(baseImg, max), d = data.data, w = cv.width, h = cv.height;
+  const from = stats(d), ratio = from.map((f, c) => Math.min(1.6, Math.max(0.6, modelStats[c].sd / (f.sd || 1))));
+  const Y = new Float32Array(w * h), Cb = new Float32Array(w * h), Cr = new Float32Array(w * h);
+  for (let p = 0; p < w * h; p++) {
+    const v = ycc(d, p * 4).map((x, c) => x + o.force * ((x - from[c].mean) * ratio[c] + modelStats[c].mean - x));
+    Y[p] = (v[0] - 128) * o.contrast + 128; Cb[p] = v[1] * o.saturation; Cr[p] = v[2] * o.saturation;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = y * w + x;
+    let l = Y[p];
+    if (x && y && x < w - 1 && y < h - 1) l += o.sharp * (Y[p] - (Y[p - 1] + Y[p + 1] + Y[p - w] + Y[p + w]) / 4);
+    d[p * 4] = l + 1.402 * Cr[p]; d[p * 4 + 1] = l - 0.3441 * Cb[p] - 0.7141 * Cr[p]; d[p * 4 + 2] = l + 1.772 * Cb[p];
+  }
+  ctx.putImageData(data, 0, 0); return cv;
+}
+function colorPanel(p) {
+  const fidele = p.files.find(f => f.name === 'fidele');
+  if (!fidele) return null;
+  if (!p.model) return el('div', { className: 'row' }, p.colorError && el('p', { className: 'msg', textContent: p.colorError }),
+    state.colorsReady && button('Ajouter les couleurs ChatGPT', async () => { if (!confirm('Demander les couleurs à ChatGPT (jusqu\'à environ 0,20 $) ?')) return;
+      try { await api('/api/photo/modele', { id: p.id }); $('detail').close(); await load(); } catch (e) { alert(e.message); } }, 'gold'));
+  const box = el('div', { className: 'panel' }, el('b', { textContent: 'Gemini + couleurs ChatGPT' }));
+  const preview = el('div'), inputs = {};
+  for (const [key, label, min, max, value] of [['force', 'Couleurs ChatGPT', 0, 100, 80], ['saturation', 'Saturation', 50, 150, 100], ['contrast', 'Contraste', 70, 130, 100], ['sharp', 'Netteté', 0, 100, 30]]) {
+    inputs[key] = el('input', { type: 'range', min, max, value, style: 'flex:1;min-width:0' });
+    box.append(el('label', { className: 'row' }, el('span', { textContent: label, style: 'width:130px' }), inputs[key]));
+  }
+  const options = () => ({ force: inputs.force.value / 100, saturation: inputs.saturation.value / 100, contrast: inputs.contrast.value / 100, sharp: inputs.sharp.value / 100 });
+  const msg = el('p', { className: 'msg' });
+  Promise.all([loadImage(`/photos/${p.id}/${fidele.file}`), loadImage(`/photos/${p.id}/${p.model}`)]).then(([base, model]) => {
+    const target = stats(pixels(model, 600).data.data);
+    const draw = () => { const cv = colorize(base, target, 900, options()); cv.style.cssText = 'width:100%;border-radius:8px'; preview.replaceChildren(cv); };
+    for (const i of Object.values(inputs)) i.onchange = draw;
+    draw();
+    box.append(button('Enregistrer cette version', async () => {
+      msg.textContent = 'Patientez…';
+      try {
+        await api('/api/photo/couleurs', { id: p.id, image: colorize(base, target, 2560, options()).toDataURL('image/jpeg', 0.92) });
+        $('detail').close(); await load();
+        photoItem(state.photos.find(x => x.id === p.id)).show();
+      } catch (e) { msg.textContent = e.message; }
+    }, 'gold'), msg);
+  }).catch(e => { msg.textContent = e.message; box.append(msg); });
+  box.append(preview);
+  return box;
+}
 const photoItem = p => {
-  const names = { original: 'Original', fidele: 'Proposition fidèle', studio: 'Proposition studio' };
+  const names = { original: 'Original', fidele: 'Gemini fidèle', studio: 'Proposition studio', couleurs: 'Gemini + couleurs ChatGPT' };
   const files = [p.original, ...p.files.map(f => f.file)];
   return {
     id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: p.style, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
-    thumb: () => el('img', { src: `/photos/${p.id}/${files.at(-1)}`, alt: '', loading: 'lazy' }),
-    show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }),
-      ...files.flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}`, alt: names[f.split('.')[0]] }), link(`/photos/${p.id}/${f}`, `${p.id}-${f}`)]),
+    thumb: () => el('img', { src: `/photos/${p.id}/${files.find(f => f.startsWith('couleurs')) || files.at(-1)}?v=${p.cost}`, alt: '', loading: 'lazy' }),
+    show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }), colorPanel(p),
+      ...files.flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}?v=${Date.now()}`, alt: names[f.split('.')[0]] }), link(`/photos/${p.id}/${f}`, `${p.id}-${f}`)]),
       el('div', { className: 'row' }, button('Supprimer', () => remove('/api/photo/supprimer', p.id, 'cette photo et ses propositions'), 'danger'))); },
   };
 };

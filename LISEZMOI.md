@@ -37,3 +37,7 @@ Menu latéral, scénario IA (Grok), voix de narration (Grok TTS, 15 $ par millio
 ## Musique et montage
 
 Musique : paroles par Grok, chansons par Lyria 3.5 (clé Gemini, 0,08 $ par chanson). Montage : ffmpeg sur le serveur, films 720p dans le dossier montages du disque.
+
+## Couleurs ChatGPT (Studio Photo)
+
+Variable OPENAI_API_KEY. ChatGPT sert de modèle de couleurs ; les tons sont reportés dans le navigateur sur la photo de Gemini, sans la redessiner.
