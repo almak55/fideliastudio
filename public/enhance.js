@@ -92,16 +92,18 @@ function enhance(source) {
   } else Y = guided(Y, w, h, 2, 20);
 
   // 2. balance des blancs, d'après les zones claires et peu colorées
-  const low = percentile(Y, 0.66), high = percentile(Y, 0.975);
+  const low = percentile(Y, 0.55), high = percentile(Y, 0.975);
   let sr = 0, sg = 0, sb = 0, count = 0;
   for (let i = 0; i < n; i += 7) {
     if (Y[i] < low || Y[i] > high) continue;
     const r = Y[i] + Cr[i], b = Y[i] + Cb[i], g = (Y[i] - 0.299 * r - 0.114 * b) / 0.587;
     if (Math.max(r, g, b) - Math.min(r, g, b) > 0.3 * Math.max(r, g, b)) continue;
+    if (Math.max(r, g, b) > 248) continue;                    // les blancs brûlés ne disent rien de la dominante
     sr += r; sg += g; sb += b; count++;
   }
   const gain = v => count > n / 700 ? Math.min(1.3, Math.max(0.78, (sr + sg + sb) / 3 / v)) : 1;
-  const gr = gain(sr), gg = gain(sg), gb = gain(sb);
+  let gr = gain(sr), gg = gain(sg), gb = gain(sb);
+  const violet = count > n / 700 ? Math.max(0, (sr + sb) / 2 / sg - 1.03) : 0;
 
   // 3. points noir et blanc
   const black = Math.min(40, percentile(Y, 0.005)), white = Math.max(150, percentile(Y, 0.993));
@@ -113,7 +115,7 @@ function enhance(source) {
   for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) tiny[y * sw + x] = L[Math.min(h - 1, y * step) * w + Math.min(w - 1, x * step)];
   const base = guided(tiny, sw, sh, Math.max(4, Math.round(Math.max(sw, sh) / 30)), 0.01);
   const bright = percentile(tiny.map(v => v * 255), 0.8) / 255;
-  const gamma = Math.min(1.1, Math.max(0.68, Math.log(0.8) / Math.log(Math.min(0.92, Math.max(0.15, bright)))));
+  const gamma = Math.min(1, Math.max(0.68, Math.log(0.8) / Math.log(Math.min(0.92, Math.max(0.15, bright)))));
 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x;
@@ -121,18 +123,25 @@ function enhance(source) {
     const j = y0 * sw + x0;
     const around = (base[j] * (1 - tx) + base[j + 1] * tx) * (1 - ty) + (base[j + sw] * (1 - tx) + base[j + sw + 1] * tx) * ty;
     let tone = Math.pow(Math.max(0, around), gamma);
-    tone += 0.16 * tone * (1 - tone) * (2 * tone - 1) * 2;            // contraste en S
-    tone *= 1 - 0.45 * Math.max(0, 1 - tone / 0.42);                    // les noirs restent profonds
-    const out = Math.min(1.02, Math.max(0, tone + (L[i] - around) * 1.3)) * 253;
+    tone += 0.08 * tone * (1 - tone) * (2 * tone - 1) * 2;            // contraste en S
+    tone *= 1 - 0.25 * Math.max(0, 1 - tone / 0.16);                    // seuls les vrais noirs sont renforcés
+    tone += 0.55 * tone * Math.pow(Math.max(0, 1 - tone), 3);           // ombres ouvertes : les peaux foncées gardent leur éclat
+    const out = Math.min(1.02, Math.max(0, tone + (L[i] - around) * 1.1)) * 253;
     const lum = Math.max(8, Y[i]);
     const ratio = Math.min(3, out / lum);
     const chroma = Math.min(1.15, Math.max(0.8, Math.sqrt(ratio)));
     let r = (Y[i] + Cr[i]) * gr, b = (Y[i] + Cb[i]) * gb, g = ((Y[i] - 0.299 * (Y[i] + Cr[i]) - 0.114 * (Y[i] + Cb[i])) / 0.587) * gg;
+    // correction du violet, sans effet sur les zones très claires (elles vireraient au vert)
+    const cast = violet * Math.min(1, Math.max(0, (215 - out) / 60));
+    g *= 1 + 0.12 * cast; b *= 1 - 0.3 * cast;
     const l = 0.299 * r + 0.587 * g + 0.114 * b;
     const spread = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
     const sat = chroma * (1.04 + 0.16 * Math.min(1, spread * 3) * (1 - Math.min(1, spread)));    // vibrance
     // blancs propres : la dominante des surfaces claires presque neutres est atténuée (la peau est épargnée)
     const pale = Math.min(1, Math.max(0, (0.24 - spread) / 0.12)) * Math.min(1, Math.max(0, (out - 120) / 80));
+    // tons chair : on conserve la chaleur que la balance des blancs tend à effacer
+    const skin = r > g && g >= b * 0.85 && spread > 0.08 && spread < 0.45 ? 1 : 0;
+    if (skin) { r *= 1.035; b *= 0.965; }
     const keep = sat * (1 - 0.6 * pale);
     d[i * 4] = out + (r - l) * keep; d[i * 4 + 1] = out + (g - l) * keep; d[i * 4 + 2] = out + (b - l) * keep;
   }
