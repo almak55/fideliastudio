@@ -151,6 +151,7 @@ audio{width:100%}
     <div class="panel">
       <div class="row"><select id="style" aria-label="Retouche"><option value="amelioration">Amélioration</option><option value="restauration">Restauration</option><option value="portrait">Portrait professionnel</option></select></div>
       <input id="consigne" placeholder="Consigne en plus (facultatif)" aria-label="Consigne">
+      <label class="row" id="faithfulRow" hidden><input type="checkbox" id="faithful"> Ajouter une version « visages fidèles »</label>
       <div class="tiles">
         <label class="tile">
           <input type="file" id="camera" accept="image/*" capture="environment">
@@ -344,45 +345,48 @@ function colorize(baseImg, modelStats, max, o) {
   }
   ctx.putImageData(data, 0, 0); return cv;
 }
-function colorPanel(p) {
-  const fidele = p.files.find(f => f.name === 'fidele');
-  if (!fidele) return null;
-  if (!p.model) return el('div', { className: 'row' }, p.colorError && el('p', { className: 'msg', textContent: p.colorError }),
-    state.colorsReady && button('Ajouter les couleurs ChatGPT', async () => { if (!confirm('Demander les couleurs à ChatGPT (jusqu\'à environ 0,20 $) ?')) return;
-      try { await api('/api/photo/modele', { id: p.id }); $('detail').close(); await load(); } catch (e) { alert(e.message); } }, 'gold'));
-  const box = el('div', { className: 'panel' }, el('b', { textContent: 'Gemini + couleurs ChatGPT' }));
-  const preview = el('div'), inputs = {};
-  for (const [key, label, min, max, value] of [['force', 'Couleurs ChatGPT', 0, 100, 80], ['saturation', 'Saturation', 50, 150, 100], ['contrast', 'Contraste', 70, 130, 100], ['sharp', 'Netteté', 0, 100, 30]]) {
+// réglages fins appliqués dans le navigateur sur la proposition principale
+function adjustPanel(p) {
+  const main = ['naturel', 'studio', 'fidele'].map(n => p.files.find(f => f.name === n)).find(Boolean);
+  if (!main) return null;
+  const box = el('details', { className: 'panel' }, el('summary', { textContent: 'Ajuster les couleurs et la netteté' }));
+  const preview = el('div'), msg = el('p', { className: 'msg' }), inputs = {};
+  for (const [key, label, min, max, value] of [['saturation', 'Saturation', 50, 150, 100], ['contrast', 'Contraste', 70, 130, 100], ['sharp', 'Netteté', 0, 100, 0]]) {
     inputs[key] = el('input', { type: 'range', min, max, value, style: 'flex:1;min-width:0' });
-    box.append(el('label', { className: 'row' }, el('span', { textContent: label, style: 'width:130px' }), inputs[key]));
+    box.append(el('label', { className: 'row' }, el('span', { textContent: label, style: 'width:100px' }), inputs[key]));
   }
-  const options = () => ({ force: inputs.force.value / 100, saturation: inputs.saturation.value / 100, contrast: inputs.contrast.value / 100, sharp: inputs.sharp.value / 100 });
-  const msg = el('p', { className: 'msg' });
-  Promise.all([loadImage(`/photos/${p.id}/${fidele.file}`), loadImage(`/photos/${p.id}/${p.model}`)]).then(([base, model]) => {
-    const target = stats(pixels(model, 600).data.data);
-    const draw = () => { const cv = colorize(base, target, 900, options()); cv.style.cssText = 'width:100%;border-radius:8px'; preview.replaceChildren(cv); };
-    for (const i of Object.values(inputs)) i.onchange = draw;
-    draw();
-    box.append(button('Enregistrer cette version', async () => {
-      msg.textContent = 'Patientez…';
-      try {
-        await api('/api/photo/couleurs', { id: p.id, image: colorize(base, target, 2560, options()).toDataURL('image/jpeg', 0.92) });
-        $('detail').close(); await load();
-        photoItem(state.photos.find(x => x.id === p.id)).show();
-      } catch (e) { msg.textContent = e.message; }
-    }, 'gold'), msg);
-  }).catch(e => { msg.textContent = e.message; box.append(msg); });
+  const options = () => ({ force: 0, saturation: inputs.saturation.value / 100, contrast: inputs.contrast.value / 100, sharp: inputs.sharp.value / 100 });
+  box.ontoggle = async () => {
+    if (!box.open || preview.firstChild) return;
+    try {
+      const base = await loadImage(`/photos/${p.id}/${main.file}`);
+      const target = stats(pixels(base, 600).data.data);
+      const draw = () => { const cv = colorize(base, target, 900, options()); cv.style.cssText = 'width:100%;border-radius:8px'; preview.replaceChildren(cv); };
+      for (const i of Object.values(inputs)) i.onchange = draw;
+      draw();
+      box.append(button('Enregistrer cette version', async () => {
+        msg.textContent = 'Patientez…';
+        try {
+          await api('/api/photo/couleurs', { id: p.id, image: colorize(base, target, 2560, options()).toDataURL('image/jpeg', 0.92) });
+          $('detail').close(); await load();
+          photoItem(state.photos.find(x => x.id === p.id)).show();
+        } catch (e) { msg.textContent = e.message; }
+      }, 'gold'), msg);
+    } catch (e) { msg.textContent = e.message; box.append(msg); }
+  };
   box.append(preview);
   return box;
 }
 const photoItem = p => {
-  const names = { original: 'Original', fidele: 'Gemini fidèle', studio: 'Proposition studio', couleurs: 'Gemini + couleurs ChatGPT' };
+  const names = { original: 'Original', naturel: 'Proposition naturelle', studio: 'Proposition studio', fidele: 'Version fidèle', couleurs: 'Version ajustée' };
   const files = [p.original, ...p.files.map(f => f.file)];
+  const best = ['couleurs', 'naturel', 'studio'].map(n => files.find(f => f.startsWith(n + '.'))).find(Boolean) || files.at(-1);
   return {
     id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: p.style, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
-    thumb: () => el('img', { src: `/photos/${p.id}/${files.find(f => f.startsWith('couleurs')) || files.at(-1)}?v=${p.cost}`, alt: '', loading: 'lazy' }),
-    show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }), colorPanel(p),
-      ...files.flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}?v=${Date.now()}`, alt: names[f.split('.')[0]] }), link(`/photos/${p.id}/${f}`, `${p.id}-${f}`)]),
+    thumb: () => el('img', { src: `/photos/${p.id}/${best}?v=${p.cost}`, alt: '', loading: 'lazy' }),
+    show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }),
+      ...[...files.slice(1), files[0]].flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}?v=${Date.now()}`, alt: names[f.split('.')[0]] }), link(`/photos/${p.id}/${f}`, `${p.id}-${f}`)]),
+      adjustPanel(p),
       el('div', { className: 'row' }, button('Supprimer', () => remove('/api/photo/supprimer', p.id, 'cette photo et ses propositions'), 'danger'))); },
   };
 };
@@ -479,7 +483,7 @@ function render() {
     if (!rows.length) $('exports').textContent = 'Aucun fichier à exporter pour le moment.';
   }
 }
-async function load() { state = await api('/api/etat'); render(); }
+async function load() { state = await api('/api/etat'); $('faithfulRow').hidden = !state.faithfulReady; render(); }
 async function run(btn, msg, fn) {
   btn.disabled = true; $(msg).textContent = 'Patientez…';
   try { $(msg).textContent = (await fn()) || ''; } catch (e) { $(msg).textContent = e.message; }
@@ -524,15 +528,16 @@ async function shrink(file) {
   const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
   const cv = el('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
   cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-  return cv.toDataURL('image/jpeg', 0.92);
+  return { data: cv.toDataURL('image/jpeg', 0.92), width: cv.width, height: cv.height };
 }
 for (const id of ['camera', 'import']) $(id).onchange = async () => {
   const f = $(id).files[0]; if (!f || !state) return;
   try {
     const photo = await shrink(f);
-    const cost = state.photoSimulation ? 'sans frais (simulation)' : `pour environ ${state.photoPrice.toFixed(2)} $`;
+    const faithful = !$('faithfulRow').hidden && $('faithful').checked;
+    const cost = state.photoSimulation ? 'sans frais (simulation)' : `pour environ ${(state.photoPrice + (faithful ? state.faithfulPrice : 0)).toFixed(2)} $ au maximum`;
     if (confirm(`Préparer deux propositions ${cost} ?`)) {
-      await api('/api/photo', { image: photo, style: $('style').value, consigne: $('consigne').value });
+      await api('/api/photo', { image: photo.data, width: photo.width, height: photo.height, faithful, style: $('style').value, consigne: $('consigne').value });
       $('photoMsg').textContent = ''; await load();
     }
   } catch (e) { $('photoMsg').textContent = e.message || 'Photo illisible.'; }

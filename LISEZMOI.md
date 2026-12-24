@@ -45,3 +45,5 @@ Variable OPENAI_API_KEY. ChatGPT sert de modèle de couleurs ; les tons sont rep
 Connexion : page /connexion, session de 30 jours, bouton « Se déconnecter » dans le menu.
 
 Installation sur téléphone : manifest.webmanifest et icônes dans public/img/. Android : menu Chrome > Installer l'application. iPhone : Safari > Partager > Sur l'écran d'accueil.
+
+Studio Photo : par défaut API d'images OpenAI (deux propositions, qualité haute, grand côté 2048 px, 0,30 $ réservés par proposition). Case « visages fidèles » : version supplémentaire via Gemini. Remplace l'ancienne combinaison des couleurs.

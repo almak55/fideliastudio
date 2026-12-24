@@ -28,7 +28,7 @@ const VIDEOS = path.join(DATA, 'videos');
 const HISTORY = path.join(VIDEOS, 'historique.json');
 fs.mkdirSync(VIDEOS, { recursive: true });
 
-// Studio photo (Gemini)
+// Studio photo : version « visages fidèles » (et moteur de secours)
 const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_URL = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta';
 const PHOTO_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3';
@@ -57,52 +57,51 @@ async function retouch(dataUrl, instruction) {
     signal: AbortSignal.timeout(180000),
   });
   const text = await r.text();
-  if (!r.ok) throw new Error(`API Gemini ${r.status} : ${text.slice(0, 300)}`);
+  if (!r.ok) throw providerError('Retouche photo', r.status, text);
   const out = JSON.parse(text);
   const image = out.output_image || (out.steps || []).flatMap(s => s.content || []).filter(c => c.type === 'image').pop();
-  if (!image?.data) throw new Error('Gemini n’a renvoyé aucune image.');
+  if (!image?.data) throw new Error('Aucune image renvoyée.');
   return { data: Buffer.from(image.data, 'base64'), ext: image.mime_type === 'image/png' ? 'png' : 'jpg' };
 }
 
-// ChatGPT (OpenAI) : sa version sert uniquement de modèle de couleurs, l'image de Gemini n'est pas redessinée
+// moteur photo par défaut
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_URL = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
 const OPENAI_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.6-sunburst';
-const OPENAI_RESERVE = 0.2; // $ réservés par photo, remplacés par le coût réel
+const OPENAI_RESERVE = 0.3; // $ réservés par proposition, remplacés par le coût réel
 
-async function colorModel(job) {
-  const source = job.files.find(f => f.name === 'fidele')?.file || job.original;
-  const type = `image/${source.endsWith('.jpg') ? 'jpeg' : source.split('.').pop()}`;
+const PRO = ' Le résultat doit ressembler à une photo prise par un photographe professionnel avec un boîtier plein format et un objectif de qualité : exposition équilibrée, ombres débouchées, hautes lumières maîtrisées, balance des blancs juste, couleurs riches et chaleureuses, noirs profonds, netteté fine, aucun bruit. Reste photoréaliste, sans effet artificiel. Garde le même sujet, le même cadrage et les mêmes textes visibles.';
+const PRO_STYLES = {
+  amelioration: ['Retouche professionnelle naturelle de cette photo, en conservant sa lumière d’origine.', 'Refais l’éclairage de cette photo comme en studio : lumière principale douce et directionnelle, relief, séparation du sujet et du fond, étalonnage cinéma, arrière-plan légèrement adouci.'],
+  restauration: ['Restaure cette photo : supprime rayures, taches, plis et flou, sans coloriser.', 'Restaure cette photo et colorise-la de façon réaliste.'],
+  portrait: ['Portrait professionnel : lumière douce et flatteuse, fond existant flouté avec une faible profondeur de champ.', 'Portrait de studio : éclairage à trois points et fond neutre uni élégant.'],
+};
+
+// format de sortie : mêmes proportions que la photo, grand côté 2048 px, multiples de 16
+function proSize(width, height) {
+  const ratio = Math.min(3, Math.max(1 / 3, (Number(width) / Number(height)) || 1));
+  const short = Math.floor(2048 * Math.min(ratio, 1 / ratio) / 16) * 16;
+  const edge = Math.max(688, short);
+  return ratio >= 1 ? `2048x${edge}` : `${edge}x2048`;
+}
+
+async function proRetouch(job, image, instruction) {
+  const [, mime, data] = image.match(/^data:(image\/[a-z]+);base64,(.+)$/);
   const form = new FormData();
   form.append('model', OPENAI_MODEL);
-  form.append('prompt', 'Améliore uniquement les couleurs, la clarté, le contraste, la saturation et la netteté de cette photo, avec un rendu naturel et lumineux. Ne change ni le cadrage, ni les personnes, ni les visages, ni le décor.');
-  form.append('quality', 'medium');
-  form.append('image[]', new Blob([fs.readFileSync(path.join(PHOTOS, job.id, source))], { type }), source);
+  form.append('prompt', instruction);
+  form.append('quality', 'high');
+  form.append('size', job.size);
+  form.append('output_format', 'jpeg');
+  form.append('image[]', new Blob([Buffer.from(data, 'base64')], { type: mime }), job.original);
   const r = await fetch(OPENAI_URL + '/images/edits', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}` }, body: form, signal: AbortSignal.timeout(300000) });
   const text = await r.text();
-  if (!r.ok) { if (r.status < 500) job.cost -= OPENAI_RESERVE; throw new Error(`API OpenAI ${r.status} : ${text.slice(0, 300)}`); }
+  if (!r.ok) { if (r.status < 500) job.cost -= OPENAI_RESERVE; throw providerError('Retouche photo', r.status, text); }
   const out = JSON.parse(text);
   const u = out.usage;
   if (u) job.cost += ((u.input_tokens_details?.image_tokens || 0) * 8 + (u.input_tokens_details?.text_tokens || 0) * 5 + (u.output_tokens || 0) * 30) / 1e6 - OPENAI_RESERVE;
-  if (!out.data?.[0]?.b64_json) throw new Error('ChatGPT n’a renvoyé aucune image.');
-  if (!job.deleted) { job.model = 'modele.png'; fs.writeFileSync(path.join(PHOTOS, job.id, job.model), Buffer.from(out.data[0].b64_json, 'base64')); }
-}
-
-async function addColorModel(job) {
-  try { await colorModel(job); delete job.colorError; } catch (e) { job.colorError = e.message; }
-  job.status = job.files.length ? 'prêt' : 'échec';
-  savePhotos();
-}
-
-function newColorModel({ id }) {
-  const job = photos.find(p => p.id === id && !p.deleted);
-  if (!job) throw fail('Photo inconnue.', 404);
-  if (!OPENAI_KEY) throw fail('Clé OpenAI absente.');
-  if (job.status === 'en cours') throw fail('Traitement déjà en cours.');
-  if (spentToday() + OPENAI_RESERVE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  job.cost += OPENAI_RESERVE; job.status = 'en cours'; savePhotos();
-  addColorModel(job);
-  return job;
+  if (!out.data?.[0]?.b64_json) throw new Error('Aucune image renvoyée.');
+  return { data: Buffer.from(out.data[0].b64_json, 'base64'), ext: 'jpg' };
 }
 
 function saveColors({ id, image }) {
@@ -115,10 +114,15 @@ function saveColors({ id, image }) {
   savePhotos(); return job;
 }
 
-async function processPhoto(job, image, consigne) {
-  const names = ['fidele', 'studio'];
-  const results = await Promise.allSettled(names.map(async (name, i) => {
-    const out = await retouch(image, STYLES[job.style][i] + ' ' + consigne + KEEP);
+async function processPhoto(job, image, consigne, faithful) {
+  const more = consigne ? ' ' + consigne : '';
+  const tasks = OPENAI_KEY
+    ? [['naturel', () => proRetouch(job, image, PRO_STYLES[job.style][0] + PRO + more + KEEP)],
+       ['studio', () => proRetouch(job, image, PRO_STYLES[job.style][1] + PRO + more + KEEP)]]
+    : [['studio', () => retouch(image, STYLES[job.style][1] + more + KEEP)]];
+  if (GEMINI_KEY && (faithful || !OPENAI_KEY)) tasks.push(['fidele', () => retouch(image, STYLES[job.style][0] + more + KEEP)]);
+  const results = await Promise.allSettled(tasks.map(async ([name, run]) => {
+    const out = await run();
     const file = `${name}.${out.ext}`;
     if (!job.deleted) fs.writeFileSync(path.join(PHOTOS, job.id, file), out.data);
     return { name, file };
@@ -126,25 +130,26 @@ async function processPhoto(job, image, consigne) {
   job.files = results.filter(r => r.status === 'fulfilled').map(r => r.value);
   const failed = results.find(r => r.status === 'rejected');
   if (failed) job.error = failed.reason.message;
-  if (OPENAI_KEY && !job.deleted && job.files.some(f => f.name === 'fidele')) return addColorModel(job);
-  if (OPENAI_KEY) job.cost -= OPENAI_RESERVE;
   job.status = job.files.length ? 'prêt' : 'échec';
   savePhotos();
 }
 
-function newPhoto({ image, style, consigne }) {
+const photoPrice = () => OPENAI_KEY ? 2 * OPENAI_RESERVE : GEMINI_KEY ? 2 * PHOTO_RATE : 0;
+
+function newPhoto({ image, style, consigne, width, height, faithful }) {
   if (!/^data:image\/(png|jpeg|webp);base64,/.test(image || '')) throw fail('Photo PNG, JPEG ou WebP attendue.');
   if (!Object.hasOwn(STYLES, style)) throw fail('Type de retouche inconnu.');
-  const price = GEMINI_KEY ? 2 * PHOTO_RATE + (OPENAI_KEY ? OPENAI_RESERVE : 0) : 0;
+  const extra = faithful === true && OPENAI_KEY && GEMINI_KEY ? PHOTO_RATE : 0;
+  const price = photoPrice() + extra;
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  const job = { id: Date.now().toString(36), day: today(), style, cost: price, status: 'en cours', files: [] };
+  const job = { id: Date.now().toString(36), day: today(), style, size: proSize(width, height), cost: price, status: 'en cours', files: [] };
   const [, ext, data] = image.match(/^data:image\/([a-z]+);base64,(.+)$/);
   job.original = `original.${ext === 'jpeg' ? 'jpg' : ext}`;
   fs.mkdirSync(path.join(PHOTOS, job.id));
   fs.writeFileSync(path.join(PHOTOS, job.id, job.original), Buffer.from(data, 'base64'));
   photos.unshift(job); savePhotos();
-  if (!GEMINI_KEY) { job.status = 'simulé'; savePhotos(); return job; }
-  processPhoto(job, image, String(consigne || '').slice(0, 500)).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
+  if (!OPENAI_KEY && !GEMINI_KEY) { job.status = 'simulé'; savePhotos(); return job; }
+  processPhoto(job, image, String(consigne || '').slice(0, 500), faithful === true).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
   return job;
 }
 
@@ -171,10 +176,15 @@ async function xai(route, body, timeout = 60000) {
     signal: AbortSignal.timeout(timeout),
   });
   const text = await r.text();
-  if (!r.ok) throw new Error(`API xAI ${r.status} : ${text.slice(0, 300)}`);
+  if (!r.ok) throw providerError('Génération', r.status, text);
   return JSON.parse(text);
 }
 
+function providerError(label, status, body) {
+  console.error(label, status, String(body).slice(0, 500));
+  const why = status === 401 || status === 403 ? 'clé refusée' : status === 429 ? 'quota ou crédit épuisé' : status >= 500 ? 'service momentanément indisponible' : 'demande refusée';
+  return new Error(`${label} : ${why} (code ${status}).`);
+}
 function fail(message, status = 400) { const e = new Error(message); e.status = status; return e; }
 
 async function enrich({ request, duration }) {
@@ -298,7 +308,7 @@ async function makeSong(item) {
       headers: { 'x-goog-api-key': GEMINI_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: MUSIC_MODEL, input: item.prompt }), signal: AbortSignal.timeout(300000) });
     const text = await r.text();
-    if (!r.ok) { if (r.status < 500) item.cost = 0; throw new Error(`API Gemini ${r.status} : ${text.slice(0, 300)}`); }
+    if (!r.ok) { if (r.status < 500) item.cost = 0; throw providerError('Musique', r.status, text); }
     const out = JSON.parse(text);
     const audio = out.output_audio || (out.steps || []).flatMap(x => x.content || []).filter(c => c.type === 'audio').pop();
     if (!audio?.data) throw new Error('Lyria n’a renvoyé aucun son (demande peut-être refusée).');
@@ -312,7 +322,7 @@ async function makeSong(item) {
 }
 
 function newSong(body) {
-  if (!GEMINI_KEY) throw fail('Clé Gemini absente : musique impossible.');
+  if (!GEMINI_KEY) throw fail('La musique n’est pas configurée sur le serveur.');
   if (!clean(body.theme) && !String(body.lyrics || '').trim()) throw fail('Indiquez un thème ou des paroles.');
   const count = body.versions === '1' ? 1 : 2;
   if (spentToday() + count * MUSIC_PRICE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
@@ -581,11 +591,10 @@ http.createServer(async (req, res) => {
       const del = url.pathname.match(/^\/api\/(sequence|voix|scenario|musique|montage)\/supprimer$/);
       if (del) return send(200, remove(del[1], body));
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
-      if (url.pathname === '/api/photo/modele') return send(200, newColorModel(body));
       if (url.pathname === '/api/photo/couleurs') return send(200, saveColors(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !GEMINI_KEY, photoPrice: 2 * PHOTO_RATE + (OPENAI_KEY ? OPENAI_RESERVE : 0), colorsReady: !!OPENAI_KEY, photos: photos.filter(p => !p.deleted) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), faithfulReady: !!(OPENAI_KEY && GEMINI_KEY), faithfulPrice: PHOTO_RATE, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));
@@ -606,7 +615,7 @@ http.createServer(async (req, res) => {
       const file = path.join(__dirname, 'public', 'img', asset[1] + '.jpg');
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
     }
-    const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|fidele|studio|modele|couleurs)\.(jpg|png|webp)$/);
+    const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|naturel|fidele|studio|couleurs)\.(jpg|png|webp)$/);
     if (photo) {
       const file = path.join(PHOTOS, photo[1], `${photo[2]}.${photo[3]}`);
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), `image/${photo[3] === 'jpg' ? 'jpeg' : photo[3]}`);
