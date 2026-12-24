@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: fideliastudio
+    runtime: node
+    plan: starter
+    branch: version-1
+    buildCommand: node --version
+    startCommand: node server.js
+    healthCheckPath: /sante
+    disk:
+      name: donnees
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: TZ
+        value: Europe/Paris
+      - key: PLAFOND_JOUR_USD
+        value: "5"
+      - key: APP_PASSWORD
+        sync: false
+      - key: XAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

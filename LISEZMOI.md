@@ -17,9 +17,15 @@ Sans clé, l'application tourne en **mode simulation** : aucune vidéo, aucun fr
 - Les coûts affichés sont des estimations : comparez avec la facture xAI.
 - Les vidéos sont enregistrées dans le dossier `videos`.
 - La dictée dépend du navigateur (Chrome ou Edge), qui peut envoyer l'audio à son service de reconnaissance.
-- Version locale pour un seul utilisateur : ne pas la mettre en ligne en l'état.
+- Un seul utilisateur. En ligne, `APP_PASSWORD` est obligatoire.
 
 ## Studio photo
 - Clé Gemini (facturation activée) : `GEMINI_API_KEY` dans `.env`. Sans clé : simulation, l'original seul est affiché.
 - Deux propositions par photo ; les photos sont dans le dossier `photos` jusqu'à suppression.
-- L'appareil photo depuis un smartphone demandera une mise en ligne en HTTPS avec mot de passe (pas encore fait).
+- Sur smartphone, utilisez la version en ligne (voir ci-dessous).
+
+## Mettre en ligne sur Render
+1. Sur render.com : New > Blueprint, choisissez le dépôt `fideliastudio` et la branche `version-1`.
+2. Saisissez `APP_PASSWORD` (long et unique) puis, si vous les avez, `XAI_API_KEY` et `GEMINI_API_KEY`.
+3. Vérifiez le prix de l'offre et du disque avant de valider.
+4. Ouvrez l'adresse https fournie. Identifiant libre, mot de passe : `APP_PASSWORD`.

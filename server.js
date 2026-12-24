@@ -2,6 +2,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const envFile = path.join(__dirname, '.env');
 if (fs.existsSync(envFile)) {
@@ -18,7 +19,11 @@ const TEXT_MODEL = process.env.XAI_TEXT_MODEL || 'grok-4.7';
 const DAILY_CAP = Number(process.env.PLAFOND_JOUR_USD) || 5;
 const RATES = { '480p': 0.02, '720p': 0.03 }; // $/s, à vérifier sur la page tarifs xAI
 const IMAGE_FEE = 0.01;
-const VIDEOS = path.join(__dirname, 'videos');
+const PASSWORD = process.env.APP_PASSWORD || '';
+if (PASSWORD && PASSWORD.length < 12) throw new Error('APP_PASSWORD : 12 caractères minimum.');
+if (process.env.RENDER && !PASSWORD) throw new Error('APP_PASSWORD est obligatoire en ligne.');
+const DATA = process.env.DATA_DIR || __dirname; // disque persistant en ligne
+const VIDEOS = path.join(DATA, 'videos');
 const HISTORY = path.join(VIDEOS, 'historique.json');
 fs.mkdirSync(VIDEOS, { recursive: true });
 
@@ -27,7 +32,7 @@ const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_URL = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta';
 const PHOTO_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3';
 const PHOTO_RATE = 0.055; // $ par proposition 2K, photo envoyée comprise (estimation)
-const PHOTOS = path.join(__dirname, 'photos');
+const PHOTOS = path.join(DATA, 'photos');
 const PHOTO_HISTORY = path.join(PHOTOS, 'historique.json');
 fs.mkdirSync(PHOTOS, { recursive: true });
 let photos = fs.existsSync(PHOTO_HISTORY) ? JSON.parse(fs.readFileSync(PHOTO_HISTORY, 'utf8')) : [];
@@ -182,13 +187,48 @@ function readJson(req) {
   });
 }
 
+// mot de passe (authentification du navigateur), avec blocage après 10 échecs en 15 minutes
+const failures = new Map();
+const hash = s => crypto.createHash('sha256').update(s).digest();
+function authorized(req, res) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim();
+  let f = failures.get(ip);
+  if (f && Date.now() - f.since > 15 * 60e3) { failures.delete(ip); f = null; }
+  if (f && f.count >= 10) { res.writeHead(429); res.end('Trop de tentatives. Réessayez dans 15 minutes.'); return false; }
+  const [scheme, value] = String(req.headers.authorization || '').split(' ');
+  if (scheme === 'Basic' && value) {
+    const given = Buffer.from(value, 'base64').toString();
+    if (crypto.timingSafeEqual(hash(given.slice(given.indexOf(':') + 1)), hash(PASSWORD))) return true;
+    failures.set(ip, { since: f?.since || Date.now(), count: (f?.count || 0) + 1 });
+  }
+  res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="FideliA Studio AI", charset="UTF-8"' }); res.end('Mot de passe requis.');
+  return false;
+}
+
+// envoi avec reprise partielle, nécessaire à la lecture vidéo sur iPhone
+function sendVideo(req, res, file) {
+  const size = fs.statSync(file).size;
+  const m = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
+  let start = 0, end = size - 1;
+  if (m && (m[1] || m[2])) {
+    if (m[1]) { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); }
+    else start = Math.max(0, size - Number(m[2]));
+    if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+  }
+  res.writeHead(m ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
+    ...(m && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
+  fs.createReadStream(file, { start, end }).pipe(res);
+}
+
 http.createServer(async (req, res) => {
   const send = (status, data, type = 'application/json') => {
     res.writeHead(status, { 'Content-Type': type }); res.end(type === 'application/json' ? JSON.stringify(data) : data);
   };
   try {
-    // usage local uniquement : on refuse les autres noms d'hôte
-    if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) return send(403, { error: 'Accès refusé.' });
+    if (req.url === '/sante') return send(200, { ok: true });
+    if (PASSWORD) { if (!authorized(req, res)) return; }
+    // sans mot de passe : usage local uniquement, on refuse les autres noms d'hôte
+    else if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) return send(403, { error: 'Accès refusé.' });
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST') {
       if (!String(req.headers['content-type']).startsWith('application/json')) return send(415, { error: 'JSON attendu.' });
@@ -202,7 +242,7 @@ http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));
-      if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'video/mp4');
+      if (fs.existsSync(file)) return sendVideo(req, res, file);
     }
     const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|fidele|studio)\.(jpg|png|webp)$/);
     if (photo) {
@@ -213,4 +253,4 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'index.html')), 'text/html; charset=utf-8');
     send(404, { error: 'Introuvable.' });
   } catch (e) { send(e.status || 500, { error: e.message }); }
-}).listen(PORT, '127.0.0.1', () => console.log(`FideliA Studio AI : http://localhost:${PORT} ${KEY ? '' : '(mode simulation)'}`));
+}).listen(PORT, PASSWORD ? '0.0.0.0' : '127.0.0.1', () => console.log(`FideliA Studio AI : http://localhost:${PORT} ${KEY ? '' : '(mode simulation)'}`));
