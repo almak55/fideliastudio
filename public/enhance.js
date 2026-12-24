@@ -61,8 +61,13 @@ function enhance(source) {
     Y[i] = 0.299 * r + 0.587 * g + 0.114 * b; Cb[i] = b - Y[i]; Cr[i] = r - Y[i];
   }
   // 1. bruit : couleur lissée, luminance lissée hors contours
-  Cb = boxMean(Cb, w, h, 2); Cr = boxMean(Cr, w, h, 2);
-  Y = guided(Y, w, h, 2, 20);
+  const flat = boxMean(Y, w, h, 1), gaps = [];
+  for (let i = 0; i < n; i += 11) gaps.push(Math.abs(Y[i] - flat[i]) * 20);
+  const noise = percentile(gaps, 0.5) / 20;                  // grain typique, hors contours
+  const grain = Math.min(1, Math.max(0, (noise - 0.8) / 3));
+  const colorRadius = 2 + Math.round(4 * grain);
+  Cb = boxMean(Cb, w, h, colorRadius); Cr = boxMean(Cr, w, h, colorRadius);
+  Y = guided(Y, w, h, 2, 20 + 260 * grain);
 
   // 2. balance des blancs, d'après les zones claires et peu colorées
   const low = percentile(Y, 0.66), high = percentile(Y, 0.975);
@@ -86,7 +91,7 @@ function enhance(source) {
   for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) tiny[y * sw + x] = L[Math.min(h - 1, y * step) * w + Math.min(w - 1, x * step)];
   const base = guided(tiny, sw, sh, Math.max(4, Math.round(Math.max(sw, sh) / 30)), 0.01);
   const bright = percentile(tiny.map(v => v * 255), 0.8) / 255;
-  const gamma = Math.min(1.1, Math.max(0.45, Math.log(0.82) / Math.log(Math.min(0.92, Math.max(0.15, bright)))));
+  const gamma = Math.min(1.1, Math.max(0.68, Math.log(0.8) / Math.log(Math.min(0.92, Math.max(0.15, bright)))));
 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x;
@@ -95,11 +100,11 @@ function enhance(source) {
     const around = (base[j] * (1 - tx) + base[j + 1] * tx) * (1 - ty) + (base[j + sw] * (1 - tx) + base[j + sw + 1] * tx) * ty;
     let tone = Math.pow(Math.max(0, around), gamma);
     tone += 0.16 * tone * (1 - tone) * (2 * tone - 1) * 2;            // contraste en S
-    tone *= 1 - 0.3 * Math.max(0, 1 - tone / 0.4);                    // les noirs restent profonds
+    tone *= 1 - 0.45 * Math.max(0, 1 - tone / 0.42);                    // les noirs restent profonds
     const out = Math.min(1.02, Math.max(0, tone + (L[i] - around) * 1.3)) * 253;
     const lum = Math.max(8, Y[i]);
     const ratio = Math.min(3, out / lum);
-    const chroma = Math.min(1.3, Math.max(0.75, Math.sqrt(ratio)));
+    const chroma = Math.min(1.15, Math.max(0.8, Math.sqrt(ratio)));
     let r = (Y[i] + Cr[i]) * gr, b = (Y[i] + Cb[i]) * gb, g = ((Y[i] - 0.299 * (Y[i] + Cr[i]) - 0.114 * (Y[i] + Cb[i])) / 0.587) * gg;
     const l = 0.299 * r + 0.587 * g + 0.114 * b;
     const spread = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
@@ -121,7 +126,7 @@ function enhance(source) {
   const soft = boxMean(lum, big.width, big.height, Math.max(1, Math.round(up)));
   for (let i = 0; i < m; i++) {
     let detail = lum[i] - soft[i];
-    detail = Math.abs(detail) < 2 ? 0 : Math.max(-24, Math.min(24, detail * 0.9)); // ni grain, ni halos
+    detail = Math.abs(detail) < 2 + 3 * grain ? 0 : Math.max(-24, Math.min(24, detail * (0.9 - 0.35 * grain))); // ni grain, ni halos
     f[i * 4] += detail; f[i * 4 + 1] += detail; f[i * 4 + 2] += detail;
   }
   bc.putImageData(full, 0, 0);
