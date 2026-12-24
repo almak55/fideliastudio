@@ -267,7 +267,7 @@ $('search').oninput = () => { for (const k in pages) pages[k] = 0; if ($('search
 
 function open(title, ...content) {
   const d = $('detail');
-  d.replaceChildren(el('div', { className: 'row' }, el('h2', { textContent: title, style: 'flex:1;margin:0' }), button('Fermer', () => d.close())), ...content);
+  d.replaceChildren(el('div', { className: 'row' }, el('h2', { textContent: title, style: 'flex:1;margin:0' }), button('Fermer', () => d.close())), ...content.filter(Boolean));
   d.showModal();
 }
 $('detail').onclose = () => $('detail').replaceChildren(); // arrête la lecture
