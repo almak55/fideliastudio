@@ -229,10 +229,23 @@ dialog.full>*{flex:none}
     <div class="panel">
       <textarea id="voiceText" rows="7" maxlength="15000" placeholder="Collez la narration complète : la même voix lira tout le texte." aria-label="Narration"></textarea>
       <div class="row">
-        <select id="voice" aria-label="Voix"><option value="leo">Leo</option><option value="rex">Rex</option><option value="sal">Sal</option><option value="ara">Ara</option><option value="eve">Eve</option></select>
+        <label>Voix <select id="voice"><option value="leo">Leo · homme, autoritaire</option><option value="rex">Rex · homme, assuré</option><option value="sal">Sal · neutre, posée</option><option value="ara">Ara · femme, chaleureuse</option><option value="eve">Eve · femme, dynamique</option></select></label>
+        <label>Langue <select id="vLanguage"><option value="fr">Français</option><option value="en">Anglais</option><option value="es-ES">Espagnol</option><option value="pt-PT">Portugais</option><option value="auto">Automatique</option></select></label>
+        <label>Rythme <select id="vSpeed"><option value="0.7">Très lent</option><option value="0.85">Lent</option><option value="1" selected>Normal</option><option value="1.2">Rapide</option></select></label>
+        <label>Hauteur <select id="vPitch"><option value="normale">Normale</option><option value="grave">Plus grave</option><option value="aigue">Plus aiguë</option></select></label>
+        <label>Ton <select id="vTone"><option value="normal">Naturel</option><option value="doux">Doux</option><option value="chuchote">Chuchoté</option><option value="fort">Fort</option><option value="appuye">Appuyé</option></select></label>
         <button class="gold" type="button" id="speak">Créer la voix</button><span id="voicePrice"></span>
       </div>
       <p class="msg" id="voiceMsg"></p>
+    </div>
+    <div class="panel">
+      <b>Ou votre propre voix comme narration (gratuit)</b>
+      <div class="row">
+        <button type="button" id="record">🎙️ Enregistrer</button>
+        <button type="button" id="importVoice">📁 Importer une note vocale</button>
+        <input type="file" id="voiceFile" accept="audio/*,.opus,.ogg,.m4a" hidden>
+      </div>
+      <p class="msg" id="recordMsg"></p>
     </div>
     <h2>Mes narrations</h2><div class="grid wide" id="voices"></div>
   </section>
@@ -509,9 +522,33 @@ $('go').onclick = () => run($('go'), 'msg', async () => {
 });
 $('speak').onclick = () => run($('speak'), 'voiceMsg', async () => {
   if (!confirm(`Créer cette narration pour environ ${voicePrice().toFixed(3)} $ ?`)) return '';
-  await api('/api/voix', { text: $('voiceText').value, voice: $('voice').value });
+  await api('/api/voix', { text: $('voiceText').value, voice: $('voice').value, speed: $('vSpeed').value,
+    pitch: $('vPitch').value, tone: $('vTone').value, language: $('vLanguage').value });
   await load(); return 'Narration prête.';
 });
+const sendVoice = (blob, name) => run($('importVoice'), 'recordMsg', async () => {
+  if (blob.size > 10e6) throw new Error('Enregistrement trop long (10 Mo au plus).');
+  const audio = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Lecture impossible.')); r.readAsDataURL(blob); });
+  await api('/api/voix/importer', { audio, name });
+  await load(); return 'Narration ajoutée : écoutez-la dans « Mes narrations ».';
+});
+$('importVoice').onclick = () => $('voiceFile').click();
+$('voiceFile').onchange = () => { const f = $('voiceFile').files[0]; if (f) sendVoice(f, f.name.replace(/\.[a-z0-9]+$/i, '')); $('voiceFile').value = ''; };
+let recorder;
+$('record').onclick = async () => {
+  if (recorder?.state === 'recording') return recorder.stop();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop()); $('record').textContent = '🎙️ Enregistrer';
+      sendVoice(new Blob(chunks, { type: recorder.mimeType }), `Enregistrement du ${new Date().toLocaleString('fr-FR')}`);
+    };
+    recorder.start(); $('record').textContent = '⏹️ Arrêter et garder';
+    $('recordMsg').textContent = 'Enregistrement en cours… parlez.';
+  } catch { $('recordMsg').textContent = 'Micro indisponible : autorisez son accès, ou importez une note vocale.'; }
+};
 $('voiceText').oninput = () => render();
 $('versions').onchange = render;
 const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value, language: $('language').value,

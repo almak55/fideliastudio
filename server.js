@@ -413,25 +413,56 @@ function updateScene({ id, index, prompt, narration, image, videoId, resolution 
   scripts.save(); return item;
 }
 
-async function speak({ text, voice }) {
+// réglages de la voix : vitesse (paramètre du service) et balises de ton autour du texte
+const SPEEDS = [0.7, 0.85, 1, 1.2];
+const PITCHES = { normale: '', grave: 'lower-pitch', aigue: 'higher-pitch' };
+const TONES = { normal: '', doux: 'soft', chuchote: 'whisper', fort: 'loud', appuye: 'emphasis' };
+const LANGUAGES = ['fr', 'en', 'es-ES', 'pt-PT', 'auto'];
+
+async function speak({ text, voice, speed = 1, pitch = 'normale', tone = 'normal', language = 'fr' }) {
   text = String(text || '').trim();
   if (!text) throw fail('Texte vide.');
   if (text.length > 15000) throw fail('15 000 caractères maximum.');
   if (!VOICES.includes(voice)) throw fail('Voix inconnue.');
+  speed = Number(speed);
+  if (!SPEEDS.includes(speed) || !Object.hasOwn(PITCHES, pitch) || !Object.hasOwn(TONES, tone) || !LANGUAGES.includes(language)) throw fail('Réglage de voix inconnu.');
   if (!KEY) throw fail('Clé Grok absente : voix impossible.');
-  const price = Math.round(text.length * VOICE_RATE * 10000) / 10000;
+  const spoken = [PITCHES[pitch], TONES[tone]].filter(Boolean).reduce((t, tag) => `<${tag}>${t}</${tag}>`, text);
+  const price = Math.round(spoken.length * VOICE_RATE * 10000) / 10000;
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
   const item = { id: Date.now().toString(36), day: today(), text, voice, cost: price };
   voices.unshift(item); voiceStore.save(); // réservé avant l'appel pour que le plafond tienne
   try {
     const r = await fetch(BASE + '/tts', { method: 'POST', headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice_id: voice, language: 'fr' }), signal: AbortSignal.timeout(180000) });
+      body: JSON.stringify({ text: spoken, voice_id: voice, language, speed }), signal: AbortSignal.timeout(180000) });
     if (!r.ok) { if (r.status < 500) item.cost = 0; throw new Error(`API xAI ${r.status} : ${(await r.text()).slice(0, 300)}`); }
     const bytes = Buffer.from(await r.arrayBuffer());
     item.file = `voix-${item.id}.mp3`;
     fs.writeFileSync(path.join(voiceStore.folder, item.file), bytes);
   } catch (e) { item.deleted = true; voiceStore.save(); throw fail(e.message, 502); }
   voiceStore.save(); return item;
+}
+
+// note vocale enregistrée ou importée : elle sert telle quelle de narration, sans coût
+// seuls de vrais fichiers audio sont confiés à ffmpeg (reconnus à leurs premiers octets)
+const isAudio = b => ['ID3', 'OggS', 'fLaC', '#!AMR'].some(m => b.subarray(0, m.length).toString('latin1') === m)
+  || (b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WAVE')
+  || b.subarray(4, 8).toString() === 'ftyp' || b.readUInt32BE(0) === 0x1a45dfa3
+  || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0);
+
+async function importVoice({ audio, name }) {
+  if (!HAS_FFMPEG) throw fail('Outil audio (ffmpeg) absent du serveur.');
+  const data = String(audio || '').match(/^data:[^,]*;base64,(.+)$/s);
+  const bytes = data && Buffer.from(data[1], 'base64');
+  if (!bytes || bytes.length < 12 || !isAudio(bytes)) throw fail('Fichier audio non reconnu (MP3, M4A, WAV, OGG, OPUS, WEBM).');
+  const id = Date.now().toString(36), file = `voix-${id}.mp3`;
+  const source = path.join(voiceStore.folder, `source-${id}`), out = path.join(voiceStore.folder, file);
+  fs.writeFileSync(source, bytes);
+  try { await ffmpeg(['-i', source, '-vn', '-t', '900', '-ar', '44100', '-b:a', '128k', out]); }
+  catch (e) { fs.rmSync(out, { force: true }); throw fail('Cet enregistrement n’a pas pu être lu.'); }
+  finally { fs.rmSync(source, { force: true }); }
+  const item = { id, day: today(), text: clean(name, 80) || 'Note vocale', voice: 'personnelle', cost: 0, file };
+  voices.unshift(item); voiceStore.save(); return item;
 }
 
 // musique (Lyria, via la clé Gemini)
@@ -802,6 +833,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/scenario/detail') return send(200, await detailScript(body));
       if (url.pathname === '/api/scenario/sequence') return send(200, updateScene(body));
       if (url.pathname === '/api/voix') return send(200, await speak(body));
+      if (url.pathname === '/api/voix/importer') return send(200, await importVoice(body));
       if (url.pathname === '/api/paroles') return send(200, await writeLyrics(body));
       if (url.pathname === '/api/musique') return send(200, newSong(body));
       if (url.pathname === '/api/montage') return send(200, newFilm(body));
