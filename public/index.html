@@ -89,6 +89,13 @@ dialog.full>*{flex:none}
 .advice{margin:0;text-align:center;color:#f6c760}
 .shutterrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .shutter{width:72px;height:72px;border-radius:50%;border:5px solid #f6c760;background:#fff;flex:none;cursor:pointer}
+.stylegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.style{display:flex;flex-direction:column;align-items:stretch;padding:0 0 12px;overflow:hidden;text-align:left;font:inherit;color:#f2f3f7;background:#0f1320;border:1px solid var(--c);border-bottom-width:5px;border-radius:16px;cursor:pointer;transition:transform .2s,box-shadow .2s}
+.style:hover{transform:translateY(-4px);box-shadow:0 14px 28px rgba(0,0,0,.55),0 0 18px color-mix(in srgb,var(--c) 45%,transparent)}
+.style img{display:block;width:100%;aspect-ratio:7/4;object-fit:cover;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
+.style .title{position:relative;display:flex;align-items:center;gap:10px;margin-top:-18px;padding:0 14px;font-size:19px;text-shadow:0 2px 6px #000}
+.style .title svg{color:var(--c);flex:none}
+.style small{padding:4px 14px 0;font-size:13px;color:#d5d9e4}
 </style></head><body>
 <aside>
   <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
@@ -132,7 +139,7 @@ dialog.full>*{flex:none}
     <h2>Séquences vidéo</h2><div class="grid wide" id="videos"></div>
   </section>
 
-  <section data-view="modeles" hidden><h1>Modèles &amp; Styles</h1><p>Choisissez un style : il sera ajouté à vos prochaines vidéos.</p><div class="grid wide" id="styles"></div></section>
+  <section data-view="modeles" hidden><h1 style="display:flex;align-items:center;gap:10px"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#f6c531" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h18v10H3zM3 10l-.5-4 17-3 .7 4M8 5l3 4M13 4l3 4"/></svg>Modèles &amp; Styles</h1><p>Choisissez un style : il sera ajouté à vos prochaines vidéos.</p><div class="stylegrid" id="styles"></div></section>
 
   <section data-view="scenario" hidden>
     <h1>Scénario IA</h1>
@@ -299,9 +306,23 @@ for (const box of document.querySelectorAll('.modes')) for (const [img, title, t
 
 const STYLES = [['chaud', 'Chaud cinéma', 'Lumière dorée, contraste, couleurs riches'], ['naturel', 'Naturel', 'Couleurs fidèles'], ['documentaire', 'Documentaire', 'Lumière naturelle, caméra stable'],
   ['reportage', 'Reportage', 'Terrain, caméra à l\'épaule'], ['noir', 'Film noir', 'Noir et blanc contrasté'], ['archive', 'Archive', 'Grain et couleurs passées'], ['aucun', 'Sans ajout', 'Votre prompt tel quel']];
+const STYLE_LOOK = {
+  chaud: ['#f6c531', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h18v10H3zM3 10l-.5-4 17-3 .7 4M8 5l3 4M13 4l3 4"/></svg>'],
+  naturel: ['#22c55e', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4C9 4 4 9 5 18c9 1 15-4 15-14zM4 21l10-11"/></svg>'],
+  documentaire: ['#22a7f0', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l7-3v10l-7-3"/></svg>'],
+  reportage: ['#ef2b3c', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4M8 22h8"/></svg>'],
+  noir: ['#f2f3f7', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v8a8 8 0 01-16 0zM8 9h1M15 9h1M8.5 14c2 2 5 2 7 0"/></svg>'],
+  archive: ['#f0bd7a', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="7" width="15" height="13" rx="2"/><path d="M3 16V5a1 1 0 011-1h13M8 18l5-5 6 6"/><circle cx="16" cy="11" r="1.5"/></svg>'],
+  aucun: ['#2196f3', '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM18 15l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></svg>'],
+};
 for (const [id, name, text] of STYLES) {
   $('look').append(el('option', { value: id, textContent: name }));
-  $('styles').append(el('button', { type: 'button', className: 'card', onclick: () => { $('look').value = id; go('video'); } }, el('span', {}, el('b', { textContent: name }), el('small', { textContent: text }))));
+  const [color, icon] = STYLE_LOOK[id];
+  const title = el('span', { className: 'title' });
+  title.innerHTML = icon; // dessin fixe défini ci-dessus
+  title.append(el('b', { textContent: name }));
+  $('styles').append(el('button', { type: 'button', className: 'style', style: `--c:${color}`, onclick: () => { $('look').value = id; go('video'); } },
+    el('img', { src: `/img/style${id}.jpg`, alt: '', loading: 'lazy' }), title, el('small', { textContent: text })));
 }
 
 function go(name) {
