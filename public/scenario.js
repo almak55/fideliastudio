@@ -116,7 +116,8 @@
   }
   async function makeVideo(id, i) {
     const s = scriptOf(id), x = s.scenes[i];
-    const job = await api('/api/generer', { prompt: x.prompt, duration: 10, resolution: s.resolution || '720p', aspect: s.aspect || '16:9', look: s.look || 'documentaire',
+    // pas de musique par séquence : elle changerait à chaque raccord
+    const job = await api('/api/generer', { prompt: `${x.prompt}\nAucune musique : uniquement les voix prévues et les bruits de la scène.`, duration: 10, resolution: s.resolution || '720p', aspect: s.aspect || '16:9', look: s.look || 'documentaire',
       image: x.image ? await dataUrl(x.image, s.aspect || '16:9') : null });
     await patchScene(id, i, { videoId: job.id });
   }

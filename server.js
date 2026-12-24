@@ -356,10 +356,10 @@ async function writeScript({ subject, type, scenes, aspect = '16:9', look = 'doc
   if (!Number.isInteger(count) || count < 2 || count > 30) throw fail('Nombre de séquences : 2 à 30.');
   if (!knownAspect(aspect) || !Object.hasOwn(LOOKS, look)) throw fail('Format ou style inconnu.');
   if (!KEY) throw fail('Clé Grok absente : scénario impossible.');
-  const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion. Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur) et les dialogues. Si la demande contient déjà un scénario ou un découpage, suis-le fidèlement : recopie mot pour mot ses narrations et ses répliques, avec le nom de qui parle, sans rien ajouter ni raccourcir. "dialogues" reste vide quand aucune réplique n'est prévue. N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":"","dialogues":""}]}`, subject);
+  const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion. Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur) et les dialogues. "son" décrit les bruits et l'ambiance sonore, sans musique : quand un bruit ou une ambiance se poursuit d'une séquence à la suivante (même lieu, même action), reprends exactement les mêmes mots et précise qu'il continue. Si la demande contient déjà un scénario ou un découpage, suis-le fidèlement : recopie mot pour mot ses narrations et ses répliques, avec le nom de qui parle, sans rien ajouter ni raccourcir. "dialogues" reste vide quand aucune réplique n'est prévue. N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":"","dialogues":"","son":""}]}`, subject);
   if (!Array.isArray(out.scenes) || !out.scenes.length) throw fail('Scénario vide, réessayez.', 502);
   const item = { id: Date.now().toString(36), day: today(), type, aspect, look, subject, title: String(out.titre || subject).slice(0, 120), univers: String(out.univers || '').slice(0, 4000),
-    scenes: out.scenes.slice(0, count).map(x => ({ title: String(x?.titre || ''), summary: String(x?.resume || ''), narration: String(x?.narration || ''), dialogues: String(x?.dialogues || '').slice(0, 1000), prompt: '' })) };
+    scenes: out.scenes.slice(0, count).map(x => ({ title: String(x?.titre || ''), summary: String(x?.resume || ''), narration: String(x?.narration || ''), dialogues: String(x?.dialogues || '').slice(0, 1000), sound: String(x?.son || '').slice(0, 500), prompt: '' })) };
   scripts.list.unshift(item); scripts.save(); return item;
 }
 
@@ -379,8 +379,8 @@ async function detailScript({ id }) {
 async function writePrompt(item, x, i) {
   const system = `${DIRECTOR}
 
-Ici tu écris 1 prompt, pour la séquence ${i + 1} sur ${item.scenes.length}, de 10 secondes. Le prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Quand une image est jointe, elle est la première image de la vidéo : décris les personnes, les vêtements et le décor tels qu'ils y apparaissent (ils priment sur l'univers) et fais partir l'action de là. Réponds uniquement en JSON : {"prompts":[""]}`;
-  const text = `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquence à écrire :\n${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})${x.dialogues ? ` Répliques, à recopier mot pour mot : ${x.dialogues}` : ''}`;
+Ici tu écris 1 prompt, pour la séquence ${i + 1} sur ${item.scenes.length}, de 10 secondes. Le prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Quand une image est jointe, elle est la première image de la vidéo : décris les personnes, les vêtements et le décor tels qu'ils y apparaissent (ils priment sur l'univers) et fais partir l'action de là. Jamais de musique dans la vidéo : une seule musique est ajoutée au montage pour tout le film. Dans la rubrique SON, un bruit qui se poursuit avec la séquence voisine est décrit avec les mêmes mots, audible dès la première seconde s'il vient de la précédente, et jusqu'à la dernière s'il continue ensuite. Réponds uniquement en JSON : {"prompts":[""]}`;
+  const text = `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquence à écrire :\n${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})${x.dialogues ? ` Répliques, à recopier mot pour mot : ${x.dialogues}` : ''}${[['Bruits de la séquence précédente', item.scenes[i - 1]], ['Bruits de cette séquence', x], ['Bruits de la séquence suivante', item.scenes[i + 1]]].map(([label, s]) => s?.sound ? `\n${label} : ${s.sound}` : '').join('')}`;
   // l'image déjà choisie est montrée au rédacteur pour que le prompt lui corresponde
   const file = x.image && path.join(PHOTOS, ...x.image.split('/').slice(2));
   let pictures = null;
@@ -532,6 +532,7 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
     const enc = ['-r', '25', '-c:v', 'libx264', '-profile:v', 'main', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '128k'];
     const silence = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
     const list = [];
+    let clipSound = false;
     for (const [i, clip] of clips.entries()) {
       const out = path.join(tmp, `${i}.mp4`);
       if (clip.kind === 'photo') { // zoom lent
@@ -541,8 +542,11 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
       } else {
         const info = await probe(clip.file);
         const own = info.audio && opts.ambiance;
+        clipSound ||= own;
+        // court fondu à chaque raccord ; le son des vidéos n'est baissé que sous une narration
+        const fade = info.duration > 1 ? `,afade=t=in:d=0.15,afade=t=out:st=${(info.duration - 0.2).toFixed(2)}:d=0.2` : '';
         await ffmpeg(['-i', clip.file, ...(own ? [] : silence), '-map', '0:v:0', '-map', own ? '0:a:0' : '1:a:0', '-vf', fit,
-          ...(own ? ['-af', 'volume=0.25,apad'] : []), '-shortest', ...enc, out]);
+          ...(own ? ['-af', `volume=${voiceFile ? 0.25 : 1}${fade},apad`] : []), '-shortest', ...enc, out]);
       }
       list.push(`file '${i}.mp4'`);
     }
@@ -558,7 +562,7 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
     }
     if (musicFile) {
       inputs.push('-stream_loop', '-1', '-i', musicFile);
-      filters.push(`[${mix.length}:a]aresample=48000,volume=${voiceFile ? 0.18 : 0.8},afade=t=out:st=${Math.max(0, total - 3)}:d=3[m]`); mix.push('[m]');
+      filters.push(`[${mix.length}:a]aresample=48000,volume=${voiceFile ? 0.18 : clipSound ? 0.22 : 0.8},afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 3)}:d=3[m]`); mix.push('[m]');
     }
     const output = path.join(filmStore.folder, `film-${film.id}.mp4`);
     if (mix.length === 1) await ffmpeg(['-i', joined, '-c', 'copy', '-movflags', '+faststart', output]);
