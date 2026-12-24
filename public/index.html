@@ -363,7 +363,7 @@ async function remove(url, id, what) {
 // chaque média : titre, sous-titre, vignette et fiche détaillée
 const videoItem = j => ({
   id: j.id, title: short(j.prompt), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
-  thumb: () => j.file ? el('video', { src: `/videos/${j.file}#t=0.5`, preload: 'metadata', muted: true, playsInline: true }) : el('span', { className: 'thumb', textContent: j.status }),
+  thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: j.file ? '▶ Vidéo' : j.status }),
   show() { open('Séquence vidéo', j.file && el('video', { src: `/videos/${j.file}`, controls: true, playsInline: true }), el('p', { textContent: j.prompt }), j.error && el('p', { className: 'msg', textContent: j.error }),
     el('div', { className: 'row' }, j.file && link(`/videos/${j.file}`, j.file),
       button('Reprendre ce prompt', () => { $('prompt').value = j.prompt; $('detail').close(); go('video'); }),
@@ -396,7 +396,7 @@ const songItem = m => ({
 });
 const filmItem = f => ({
   id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo` : f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
-  thumb: () => f.file ? el('video', { src: `/montages/${f.file}#t=0.5`, preload: 'metadata', muted: true, playsInline: true }) : el('span', { className: 'thumb', textContent: f.status }),
+  thumb: () => f.poster ? el('img', { src: `/montages/${f.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: f.file ? '▶ Film' : f.status }),
   show() { open(f.title, f.file && el('video', { src: `/montages/${f.file}`, controls: true, playsInline: true }), f.note && el('p', { className: 'msg', textContent: f.note }), f.error && el('p', { className: 'msg', textContent: f.error }),
     el('div', { className: 'row' }, f.file && link(`/montages/${f.file}`, f.file), button('Supprimer', () => remove('/api/montage/supprimer', f.id, 'ce film'), 'danger'))); },
 });
@@ -411,7 +411,7 @@ function renderTimeline() {
   if (!timeline.length) $('timeline').append(el('span', { className: 'empty', textContent: 'Aucun plan pour le moment.' }));
 }
 function renderMontage() {
-  const clips = [...state.jobs.filter(j => j.file).map(j => ({ kind: 'video', id: j.id, label: 'Vidéo : ' + short(j.prompt, 40), thumb: () => el('video', { src: `/videos/${j.file}#t=0.5`, preload: 'metadata', muted: true, playsInline: true }) })),
+  const clips = [...state.jobs.filter(j => j.file).map(j => ({ kind: 'video', id: j.id, label: 'Vidéo : ' + short(j.prompt, 40), thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: '▶ Vidéo' }) })),
     ...state.photos.flatMap(p => [p.original, ...p.files.map(f => f.file)].map(name => ({ kind: 'photo', id: p.id, name, label: `Photo ${p.day} (${name.split('.')[0]})`, thumb: () => el('img', { src: `/photos/${p.id}/${name}`, alt: '', loading: 'lazy' }) })))];
   $('sources').replaceChildren(...clips.map(c => el('button', { type: 'button', className: 'card', onclick: () => { timeline.push(c); renderTimeline(); } }, c.thumb(), el('span', {}, el('small', { textContent: c.label })))));
   if (!clips.length) $('sources').append(el('span', { className: 'empty', textContent: 'Créez d\'abord des vidéos ou des photos.' }));

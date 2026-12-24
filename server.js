@@ -463,7 +463,7 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
   try {
     const [w, h] = opts.aspect === '9:16' ? [720, 1280] : [1280, 720];
     const fit = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1`;
-    const enc = ['-r', '25', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '128k'];
+    const enc = ['-r', '25', '-c:v', 'libx264', '-profile:v', 'main', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '128k'];
     const silence = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
     const list = [];
     for (const [i, clip] of clips.entries()) {
@@ -501,7 +501,7 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
       await ffmpeg([...inputs, '-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', String(total), '-movflags', '+faststart', output]);
     }
     if (film.deleted) fs.rmSync(output, { force: true });
-    else { film.file = `film-${film.id}.mp4`; film.duration = Math.round(total); film.size = Math.round(fs.statSync(output).size / 1e5) / 10; }
+    else { film.file = `film-${film.id}.mp4`; film.duration = Math.round(total); film.size = Math.round(fs.statSync(output).size / 1e5) / 10; await makePoster(filmStore.folder, film); }
     film.status = 'prêt';
   } catch (e) { film.status = 'échec'; film.error = e.message; }
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -534,7 +534,7 @@ function remove(kind, { id }) {
     : kind === 'montage' ? [films, filmStore.save, filmStore.folder] : [jobs, () => save(), VIDEOS];
   const item = list.find(x => x.id === id && !x.deleted);
   if (!item) throw fail('Élément inconnu.', 404);
-  if (item.file) fs.rmSync(path.join(folder, item.file), { force: true });
+  for (const f of [item.file, item.poster]) if (f) fs.rmSync(path.join(folder, f), { force: true });
   item.deleted = true; delete item.file; persist(); // le coût reste compté
   return { ok: true };
 }
@@ -573,18 +573,35 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   save(); return job;
 }
 
-// recadrage centré au format demandé ; sans effet si la vidéo l'a déjà
-async function cropVideo(job) {
-  const [w, h] = job.aspect.split(':').map(Number);
-  const source = path.join(VIDEOS, job.file), out = source.replace(/\.mp4$/, '-recadre.mp4');
+// format lisible par tous les téléphones : H.264 « main », AAC, 30 images/s au plus, lecture dès le début
+// (recadre au passage les formats 4:5 et 5:4 ; sans effet si la vidéo l'a déjà)
+async function makePlayable(folder, item) {
+  if (!HAS_FFMPEG || !item.file) return;
+  const source = path.join(folder, item.file), out = source.replace(/\.mp4$/, '-mobile.mp4');
+  const [w, h] = Object.hasOwn(CROPPED, item.aspect || '') ? item.aspect.split(':').map(Number) : [];
+  const vf = w ? `crop='min(iw,trunc(ih*${w}/${h}/2)*2)':'min(ih,trunc(iw*${h}/${w}/2)*2)'` : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
   try {
-    await ffmpeg(['-i', source, '-vf', `crop='min(iw,trunc(ih*${w}/${h}/2)*2)':'min(ih,trunc(iw*${h}/${w}/2)*2)'`,
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', out]);
+    await ffmpeg(['-i', source, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${vf},fps=fps='min(30,source_fps)'`,
+      '-c:v', 'libx264', '-profile:v', 'main', '-level', '4.0', '-preset', 'veryfast', '-crf', '22', '-maxrate', '5M', '-bufsize', '10M', '-pix_fmt', 'yuv420p', '-threads', '2',
+      '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '128k', '-movflags', '+faststart', out]);
+    if (item.deleted) return fs.rmSync(out, { force: true });
     fs.renameSync(out, source);
+    item.compat = true;
   } catch (e) {
-    console.error('Recadrage', e.message); fs.rmSync(out, { force: true });
-    job.error = 'Recadrage impossible : la vidéo est gardée dans son format d’origine.';
+    console.error('Conversion', e.message); fs.rmSync(out, { force: true });
+    if (w) item.error = 'Recadrage impossible : la vidéo est gardée dans son format d’origine.';
   }
+  await makePoster(folder, item);
+}
+// vignette fixe : un petit téléphone ne peut pas ouvrir douze lecteurs vidéo à la fois
+async function makePoster(folder, item) {
+  if (!HAS_FFMPEG || !item.file) return;
+  const poster = item.file.replace(/\.mp4$/, '.jpg');
+  try {
+    await ffmpeg(['-i', path.join(folder, item.file), '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', path.join(folder, poster)]);
+    if (item.deleted) fs.rmSync(path.join(folder, poster), { force: true });
+    else item.poster = poster;
+  } catch (e) { console.error('Vignette', e.message); }
 }
 
 // deux visites pendant le téléchargement ne doivent pas le lancer deux fois
@@ -606,7 +623,7 @@ async function fetchVideo(id) {
     if (job.deleted) return job; // supprimée pendant le téléchargement
     job.file = `sequence-${job.id}.mp4`; // les liens xAI sont temporaires : on garde le fichier
     fs.writeFileSync(path.join(VIDEOS, job.file), bytes);
-    if (CROPPED[job.aspect]) await cropVideo(job);
+    await makePlayable(VIDEOS, job);
     job.status = 'prêt';
   } else if (['failed', 'expired'].includes(data.status)) {
     job.status = 'échec'; job.error = data.error?.message || data.status;
@@ -730,6 +747,11 @@ http.createServer(async (req, res) => {
       const file = path.join(voiceStore.folder, audio[1]);
       if (fs.existsSync(file)) return sendVideo(req, res, file, 'audio/mpeg');
     }
+    const poster = url.pathname.match(/^\/(videos|montages)\/((?:sequence|film)-[a-z0-9]+\.jpg)$/);
+    if (poster) {
+      const file = path.join(poster[1] === 'videos' ? VIDEOS : filmStore.folder, poster[2]);
+      if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
+    }
     const media = url.pathname.match(/^\/(musique\/chanson-[a-z0-9]+\.(mp3|wav)|montages\/film-[a-z0-9]+\.mp4)$/);
     if (media) {
       const file = path.join(DATA, media[1]);
@@ -755,3 +777,9 @@ http.createServer(async (req, res) => {
     send(404, { error: 'Introuvable.' });
   } catch (e) { send(e.status || 500, { error: e.message }); }
 }).listen(PORT, PASSWORD ? '0.0.0.0' : '127.0.0.1', () => console.log(`FideliA Studio AI : http://localhost:${PORT} ${KEY ? '' : '(mode simulation)'}`));
+
+// vidéos faites avant cette version : converties une par une au démarrage
+(async () => {
+  for (const job of [...jobs]) if (job.file && !job.compat && !job.deleted) { await makePlayable(VIDEOS, job); save(); }
+  for (const film of [...films]) if (film.file && !film.poster && !film.deleted) { await makePoster(filmStore.folder, film); filmStore.save(); }
+})().catch(e => console.error('Conversion', e.message));
