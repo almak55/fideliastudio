@@ -136,17 +136,27 @@ async function enrich({ request, duration }) {
   return { prompt: data.choices[0].message.content.trim() };
 }
 
-async function generate({ prompt, duration, resolution, aspect, image }) {
+// rendu ajouté à chaque prompt vidéo ; « chaud » par défaut
+const LOOKS = {
+  chaud: "Lumière chaude de fin d'après-midi, reflets dorés, image claire et lumineuse, ombres détaillées, contraste marqué, couleurs riches et saturées, rendu cinéma naturel.",
+  naturel: 'Image claire et nette, couleurs fidèles, contraste équilibré.',
+  aucun: '',
+};
+
+async function generate({ prompt, duration, resolution, aspect, image, look = 'chaud' }) {
   duration = Number(duration);
   if (!prompt || !prompt.trim()) throw fail('Prompt vide.');
   if (!Number.isInteger(duration) || duration < 1 || duration > 15) throw fail('Durée : 1 à 15 secondes.');
   if (!Object.hasOwn(RATES, resolution)) throw fail('Résolution : 480p ou 720p.');
   if (!['16:9', '9:16'].includes(aspect)) throw fail('Format : 16:9 ou 9:16.');
   if (image && !/^data:image\/(png|jpeg|webp);base64,/.test(image)) throw fail('Image PNG, JPEG ou WebP attendue.');
+  if (!Object.hasOwn(LOOKS, look)) throw fail('Ambiance inconnue.');
+  let finalPrompt = prompt.trim();
+  if (LOOKS[look] && !finalPrompt.includes(LOOKS[look])) finalPrompt += ' ' + LOOKS[look];
   const price = cost(duration, resolution, !!image);
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
 
-  const job = { id: Date.now().toString(36), day: today(), prompt: prompt.trim(), duration, resolution, aspect,
+  const job = { id: Date.now().toString(36), day: today(), prompt: finalPrompt, duration, resolution, aspect,
     hasImage: !!image, cost: KEY ? price : 0, status: 'en cours', simulation: !KEY };
   jobs.unshift(job); save(); // réservé avant l'appel pour que le plafond tienne
   if (!KEY) { job.status = 'simulé'; save(); return job; }

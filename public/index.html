@@ -19,6 +19,7 @@ video{width:100%;border-radius:8px}#msg{color:#ffc857}
   <select id="duration"><option value="3">3 s</option><option value="6" selected>6 s</option><option value="10">10 s</option><option value="15">15 s</option></select>
   <select id="aspect"><option>16:9</option><option>9:16</option></select>
   <select id="resolution"><option>720p</option><option>480p</option></select>
+  <select id="look" aria-label="Ambiance couleur"><option value="chaud">Chaud cinéma</option><option value="naturel">Naturel</option><option value="aucun">Sans ajout</option></select>
   <button id="enrich" type="button">Préparer le prompt</button>
 </div>
 <label>Image de départ (facultative) <input type="file" id="image" accept="image/png,image/jpeg,image/webp"></label>
@@ -119,7 +120,7 @@ $('enrich').onclick = () => run($('enrich'), async () => {
 $('go').onclick = () => run($('go'), async () => {
   if (!confirm(`Générer cette séquence pour environ ${price().toFixed(2)} $ ?`)) return '';
   await api('/api/generer', { prompt: $('prompt').value || $('request').value, duration: $('duration').value,
-    resolution: $('resolution').value, aspect: $('aspect').value, image });
+    resolution: $('resolution').value, aspect: $('aspect').value, look: $('look').value, image });
   await load(); return 'Demande envoyée.';
 });
 for (const id of ['duration', 'resolution']) $(id).onchange = () => state && render();
