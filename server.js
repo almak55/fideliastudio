@@ -653,7 +653,7 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
         // court fondu à chaque raccord ; le son des vidéos n'est baissé que sous une narration
         const fade = info.duration > 1 ? `,afade=t=in:d=0.15,afade=t=out:st=${(info.duration - 0.2).toFixed(2)}:d=0.2` : '';
         await ffmpeg(['-i', clip.file, ...(own ? [] : silence), '-map', '0:v:0', '-map', own ? '0:a:0' : '1:a:0', '-vf', fit,
-          ...(own ? ['-af', `volume=${voiceFile ? 0.25 : 1}${fade},apad`] : []), '-shortest', ...enc, out]);
+          ...(own ? ['-af', `volume=${(voiceFile ? 0.25 : 1) * opts.clipGain}${opts.clipGain > 1 ? ',alimiter=limit=0.95' : ''}${fade},apad`] : []), '-shortest', ...enc, out]);
       }
       list.push(`file '${i}.mp4'`);
     }
@@ -665,11 +665,11 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
     if (voiceFile) {
       const d = (await probe(voiceFile)).duration;
       if (d > total + 0.5) film.note = `La narration dépasse l'image de ${Math.round(d - total)} s : ajoutez des plans.`;
-      inputs.push('-i', voiceFile); filters.push(`[${mix.length}:a]aresample=48000,apad[v]`); mix.push('[v]');
+      inputs.push('-i', voiceFile); filters.push(`[${mix.length}:a]aresample=48000,volume=${opts.voiceGain},apad[v]`); mix.push('[v]');
     }
     if (musicFile) {
       inputs.push('-stream_loop', '-1', '-i', musicFile);
-      filters.push(`[${mix.length}:a]aresample=48000,volume=${voiceFile ? 0.18 : clipSound ? 0.22 : 0.8},afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 3)}:d=3[m]`); mix.push('[m]');
+      filters.push(`[${mix.length}:a]aresample=48000,volume=${(voiceFile ? 0.18 : clipSound ? 0.22 : 0.8) * opts.musicGain},afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 3)}:d=3[m]`); mix.push('[m]');
     }
     const output = path.join(filmStore.folder, `film-${film.id}.mp4`);
     if (mix.length === 1) await ffmpeg(['-i', joined, '-c', 'copy', '-movflags', '+faststart', output]);
@@ -685,7 +685,10 @@ async function assemble(film, clips, voiceFile, musicFile, opts) {
   filmStore.save();
 }
 
-function newFilm({ title, clips, voice, music, aspect, seconds, ambiance }) {
+// volumes en pourcentage du mélange automatique (100 = réglage d'origine)
+const gain = (v, max) => { const n = v === undefined || v === '' ? 100 : Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) / 100 : 1; };
+
+function newFilm({ title, clips, voice, music, aspect, seconds, ambiance, volumes = {} }) {
   if (!HAS_FFMPEG) throw fail('Outil de montage (ffmpeg) absent du serveur.');
   if (films.some(f => f.status === 'en cours' && !f.deleted)) throw fail('Un montage est déjà en cours.');
   if (!Array.isArray(clips) || !clips.length || clips.length > 60) throw fail('Choisissez de 1 à 60 plans.');
@@ -696,7 +699,8 @@ function newFilm({ title, clips, voice, music, aspect, seconds, ambiance }) {
     if (!x) throw fail('La narration ou la musique choisie n’existe plus.');
     return path.join(folder, x.file);
   };
-  const opts = { aspect: aspect === '9:16' ? '9:16' : '16:9', seconds: [4, 6, 8, 10].includes(Number(seconds)) ? Number(seconds) : 6, ambiance: !!ambiance };
+  const opts = { aspect: aspect === '9:16' ? '9:16' : '16:9', seconds: [4, 6, 8, 10].includes(Number(seconds)) ? Number(seconds) : 6, ambiance: !!ambiance,
+    voiceGain: gain(volumes?.voice, 200), musicGain: gain(volumes?.music, 300), clipGain: gain(volumes?.clips, 200) };
   const voiceFile = find(voices, voiceStore.folder, voice), musicFile = find(songs, musicStore.folder, music);
   const film = { id: Date.now().toString(36), day: today(), title: clean(title, 120) || 'Mon film', cost: 0, status: 'en cours' };
   films.unshift(film); filmStore.save();

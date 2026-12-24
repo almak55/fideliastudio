@@ -85,6 +85,9 @@ dialog.full{width:min(760px,100vw);max-width:100vw;height:100dvh;max-height:100d
 .slot img{display:block;width:100%;height:100%;object-fit:cover}
 .check{display:flex;align-items:center;gap:8px}
 .check input{min-height:0;width:22px;height:22px}
+.vol{display:flex;align-items:center;gap:10px}
+.vol input{flex:1;min-width:0;max-width:360px;padding:0;border:0;background:none;accent-color:#f2b84b}
+.vol output{min-width:52px;text-align:right}
 .field{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:#c3c9d8}
 .step small{font-weight:400;opacity:.7}
 #startBox img{display:block;max-width:100%;max-height:260px;border-radius:8px;margin-bottom:8px}
@@ -304,6 +307,10 @@ dialog.full>*{flex:none}
       <div id="timeline"></div>
       <label>Narration <select id="filmVoice"></select></label>
       <label>Musique <select id="filmMusic"></select></label>
+      <b>Volumes <small>(100 % = dosage automatique)</small></b>
+      <label class="vol">Narration <input type="range" id="volVoice" min="0" max="200" step="10" value="100"><output>100 %</output></label>
+      <label class="vol">Musique <input type="range" id="volMusic" min="0" max="300" step="10" value="100"><output>100 %</output></label>
+      <label class="vol">Sons des vidéos <input type="range" id="volClips" min="0" max="200" step="10" value="100"><output>100 %</output></label>
       <div class="row">
         <select id="filmAspect" aria-label="Format"><option>16:9</option><option>9:16</option></select>
         <select id="photoSeconds" aria-label="Durée des photos"><option value="4">Photos : 4 s</option><option value="6" selected>Photos : 6 s</option><option value="8">Photos : 8 s</option><option value="10">Photos : 10 s</option></select>
@@ -643,9 +650,11 @@ $('compose').onclick = () => run($('compose'), 'musicMsg', async () => {
   if (!confirm(`Créer la chanson pour environ ${($('versions').value * state.musicPrice).toFixed(2)} $ ?`)) return '';
   await api('/api/musique', songFields()); await load(); return 'Création en cours, patientez une à deux minutes.';
 });
+for (const id of ['volVoice', 'volMusic', 'volClips']) $(id).oninput = () => { $(id).nextElementSibling.textContent = `${$(id).value} %`; };
 $('assemble').onclick = () => run($('assemble'), 'filmMsg', async () => {
   await api('/api/montage', { title: $('filmTitle').value, clips: timeline.map(({ kind, id, name }) => ({ kind, id, name })), voice: $('filmVoice').value,
-    music: $('filmMusic').value, aspect: $('filmAspect').value, seconds: $('photoSeconds').value, ambiance: $('ambiance').checked });
+    music: $('filmMusic').value, aspect: $('filmAspect').value, seconds: $('photoSeconds').value, ambiance: $('ambiance').checked,
+    volumes: { voice: $('volVoice').value, music: $('volMusic').value, clips: $('volClips').value } });
   await load(); return 'Montage en cours. Le film apparaîtra dans « Mes films ».';
 });
 for (const id of ['duration', 'resolution']) $(id).onchange = render;
