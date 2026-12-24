@@ -43,6 +43,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
 .card{display:block;width:100%;height:auto;padding:0;overflow:hidden;text-align:left;border:1px solid #3a4256;border-radius:12px;background:#141824;transition:transform .2s,box-shadow .2s}
 .card:hover{transform:translateY(-5px);box-shadow:0 14px 28px #000;border-color:#f6d071}
 .card>img,.card>video,.card>.thumb{display:block;width:100%;height:120px;object-fit:cover;background:#05060a;pointer-events:none}
+/* smartphones : deux colonnes, cartes compactes */
+@media(max-width:600px){.grid.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid.wide>.card>img,.grid.wide>.card>video,.grid.wide>.card>.thumb{height:100px}.grid.wide>.card span{padding:8px}.grid.wide>.card b{font-size:.85rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.grid.wide>.card small{font-size:.72rem}}
 .card>.thumb{display:flex;align-items:center;justify-content:center;font-weight:800;color:#f6d071}
 .card span{display:block;padding:10px 12px}
 .card b{display:block;margin-bottom:4px}
@@ -362,7 +364,7 @@ async function remove(url, id, what) {
 
 // chaque média : titre, sous-titre, vignette et fiche détaillée
 const videoItem = j => ({
-  id: j.id, title: short(j.prompt), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
+  id: j.id, title: short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, '')), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
   thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: j.file ? '▶ Vidéo' : j.status }),
   show() { open('Séquence vidéo', j.file && el('video', { src: `/videos/${j.file}`, controls: true, playsInline: true }), el('p', { textContent: j.prompt }), j.error && el('p', { className: 'msg', textContent: j.error }),
     el('div', { className: 'row' }, j.file && link(`/videos/${j.file}`, j.file),
