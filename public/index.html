@@ -74,6 +74,9 @@ audio{width:100%}
 .smart small{font-size:12px}.fidele input{width:20px;height:20px;vertical-align:-4px}
 .tile{font:inherit;color:inherit}
 dialog.full{width:min(760px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;padding:12px;border:0}
+.step{margin:14px 0 6px;font-size:1rem}
+.step small{font-weight:400;opacity:.7}
+#startBox img{display:block;max-width:100%;max-height:260px;border-radius:8px;margin-bottom:8px}
 dialog.full[open]{display:flex;flex-direction:column;gap:10px}
 dialog.full>*{flex:none}
 .shot canvas{display:block;margin:auto;max-width:100%;max-height:44vh;border-radius:8px}
@@ -164,11 +167,20 @@ dialog.full>*{flex:none}
         <select id="aspect" aria-label="Format"><option>16:9</option><option>9:16</option></select>
         <select id="resolution" aria-label="Qualité"><option>720p</option><option>480p</option></select>
         <select id="look" aria-label="Style"></select>
-        <button id="enrich" type="button">Préparer le prompt</button>
       </div>
-      <label>Image de départ (facultative) <input type="file" id="image" accept="image/png,image/jpeg,image/webp"></label>
-      <textarea id="prompt" rows="5" placeholder="Le prompt préparé apparaît ici, vous pouvez le modifier." aria-label="Prompt"></textarea>
-      <div class="row"><button class="gold" id="go" type="button">Générer</button><span id="price"></span></div>
+      <h3 class="step">1. Le prompt</h3>
+      <div class="row"><button class="gold" id="enrich" type="button">Générer le prompt</button></div>
+      <textarea id="prompt" rows="5" placeholder="Le prompt apparaît ici, vous pouvez le modifier." aria-label="Prompt"></textarea>
+      <h3 class="step">2. L’image de départ <small>(facultative)</small></h3>
+      <div class="row">
+        <button id="fromDevice" type="button">🖼️ Ma galerie</button>
+        <button id="fromApp" type="button">📁 Mes photos de l’application</button>
+        <button id="makeImage" type="button">✨ Créer l’image avec l’IA</button>
+        <input type="file" id="image" accept="image/*" hidden>
+      </div>
+      <div id="startBox" hidden><img id="startImage" alt="Image de départ"><button id="dropImage" type="button">Retirer l’image</button></div>
+      <h3 class="step">3. La vidéo</h3>
+      <div class="row"><button class="gold" id="go" type="button">Générer la vidéo</button><span id="price"></span></div>
       <p class="msg" id="msg"></p>
     </div>
   </section>
@@ -502,12 +514,40 @@ $('assemble').onclick = () => run($('assemble'), 'filmMsg', async () => {
   await load(); return 'Montage en cours. Le film apparaîtra dans « Mes films ».';
 });
 for (const id of ['duration', 'resolution']) $(id).onchange = render;
+// image de départ : galerie du téléphone, photos de l'application ou création par l'IA
+function setImage(data) {
+  image = data; $('startBox').hidden = !data;
+  if (data) $('startImage').src = data; else $('startImage').removeAttribute('src');
+  render();
+}
+async function useImage(blob) { // réduite à 1920 px : envoi rapide, quelle que soit la taille d'origine
+  const bmp = await createImageBitmap(blob), k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+  const cv = el('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  setImage(cv.toDataURL('image/jpeg', 0.92));
+}
+const useUrl = async url => { const r = await fetch(url); if (!r.ok) throw new Error('Image introuvable.'); await useImage(await r.blob()); };
+$('fromDevice').onclick = () => $('image').click();
 $('image').onchange = () => {
-  const f = $('image').files[0]; image = null;
-  if (!f) return render();
-  if (f.size > 10e6) { $('msg').textContent = 'Image trop grosse (10 Mo max).'; $('image').value = ''; return; }
-  const r = new FileReader(); r.onload = () => { image = r.result; render(); }; r.readAsDataURL(f);
+  const f = $('image').files[0]; $('image').value = '';
+  if (f) useImage(f).catch(() => { $('msg').textContent = 'Image illisible.'; });
 };
+$('dropImage').onclick = () => setImage(null);
+$('fromApp').onclick = () => {
+  const list = state.photos.flatMap(p => [p.original, ...p.files.map(f => f.file)].filter(Boolean).map(f => `/photos/${p.id}/${f}`));
+  const grid = el('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px' }, ...list.map(url =>
+    el('button', { type: 'button', style: 'padding:0', onclick: () => { $('detail').close(); useUrl(url).catch(e => { $('msg').textContent = e.message; }); } },
+      el('img', { src: url, alt: '', loading: 'lazy', style: 'display:block;aspect-ratio:1;object-fit:cover' }))));
+  open('Mes photos', list.length ? grid : el('p', { textContent: 'Aucune photo pour le moment.' }));
+};
+$('makeImage').onclick = () => run($('makeImage'), 'msg', async () => {
+  const prompt = $('prompt').value || $('request').value;
+  if (!prompt.trim()) return 'Décrivez la scène, puis générez le prompt.';
+  if (!confirm(`Créer l’image de départ pour environ ${state.imagePrice.toFixed(2)} $ au maximum ?`)) return '';
+  const job = await api('/api/image-video', { prompt, aspect: $('aspect').value, look: $('look').value });
+  await useUrl(job.url); await load();
+  return 'Image créée. Si elle vous convient, générez la vidéo ; sinon, créez-en une autre.';
+});
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!Speech) $('mic').hidden = true;
 else $('mic').onclick = () => {

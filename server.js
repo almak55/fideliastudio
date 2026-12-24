@@ -165,6 +165,39 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
   return job;
 }
 
+// image de départ d'une vidéo, créée à partir du prompt ; rangée avec les photos de l'application
+const IMAGE_RESERVE = 0.15; // $ réservés, remplacés par le coût réel
+async function createImage({ prompt, aspect, look = 'chaud' }) {
+  if (!prompt || !prompt.trim()) throw fail('Générez ou écrivez d’abord le prompt.');
+  if (!['16:9', '9:16'].includes(aspect)) throw fail('Format : 16:9 ou 9:16.');
+  if (!Object.hasOwn(LOOKS, look)) throw fail('Ambiance inconnue.');
+  if (!OPENAI_KEY) throw fail('La création d’image n’est pas disponible (clé manquante).');
+  if (spentToday() + IMAGE_RESERVE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
+  const job = { id: Date.now().toString(36), day: today(), created: true, cost: IMAGE_RESERVE, status: 'en cours', files: [] };
+  photos.unshift(job); savePhotos();
+  try {
+    const r = await fetch(OPENAI_URL + '/images/generations', {
+      method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: OPENAI_MODEL, quality: 'medium', output_format: 'jpeg', size: aspect === '9:16' ? '720x1280' : '1280x720',
+        prompt: `Photographie réaliste, première image d’une séquence vidéo. ${prompt.trim().slice(0, 3000)} ${LOOKS[look]} Aucun texte ni logo ajouté.` }),
+      signal: AbortSignal.timeout(300000),
+    });
+    const text = await r.text();
+    if (!r.ok) { if (r.status < 500) job.cost = 0; throw providerError('Création d’image', r.status, text); }
+    const out = JSON.parse(text), u = out.usage;
+    if (u) job.cost = ((u.input_tokens_details?.text_tokens || u.input_tokens || 0) * 5 + (u.output_tokens || 0) * 30) / 1e6;
+    if (!out.data?.[0]?.b64_json) throw new Error('Aucune image renvoyée.');
+    job.original = 'original.jpg';
+    fs.mkdirSync(path.join(PHOTOS, job.id));
+    fs.writeFileSync(path.join(PHOTOS, job.id, job.original), Buffer.from(out.data[0].b64_json, 'base64'));
+    job.status = 'prêt'; savePhotos();
+    return { ...job, url: `/photos/${job.id}/${job.original}` };
+  } catch (e) {
+    job.status = 'échec'; job.error = e.message; job.deleted = true; savePhotos(); // le coût reste compté
+    throw fail(e.message, 502);
+  }
+}
+
 function deletePhoto({ id }) {
   const job = photos.find(p => p.id === id && !p.deleted);
   if (!job) throw fail('Photo inconnue.', 404);
@@ -594,6 +627,7 @@ http.createServer(async (req, res) => {
       if (!String(req.headers['content-type']).startsWith('application/json')) return send(415, { error: 'JSON attendu.' });
       const body = await readJson(req);
       if (url.pathname === '/api/enrichir') return send(200, await enrich(body));
+      if (url.pathname === '/api/image-video') return send(200, await createImage(body));
       if (url.pathname === '/api/generer') return send(200, await generate(body));
       if (url.pathname === '/api/scenario') return send(200, await writeScript(body));
       if (url.pathname === '/api/voix') return send(200, await speak(body));
@@ -605,7 +639,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));
