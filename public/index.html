@@ -77,6 +77,12 @@ audio{width:100%}
 .tile{font:inherit;color:inherit}
 dialog.full{width:min(760px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;padding:12px;border:0}
 .step{margin:14px 0 6px;font-size:1rem}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.slot{display:flex;flex-direction:column;gap:4px;font-size:.75rem;color:#c3c9d8}
+.slot>button:first-child{padding:0;overflow:hidden;width:100%;height:auto;min-height:0;border:1px dashed #5a6580;background:#0b0d14}
+.slot img{display:block;width:100%;height:100%;object-fit:cover}
+.check{display:flex;align-items:center;gap:8px}
+.check input{min-height:0;width:22px;height:22px}
 .field{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:#c3c9d8}
 .step small{font-weight:400;opacity:.7}
 #startBox img{display:block;max-width:100%;max-height:260px;border-radius:8px;margin-bottom:8px}
@@ -158,6 +164,10 @@ dialog.full>*{flex:none}
         <label class="field">Qualité <select id="sResolution" aria-label="Qualité"><option>720p</option><option value="1080p">1080p (agrandi)</option><option>480p</option></select></label>
         <label class="field">Ambiance <select id="sLook" aria-label="Style"></select></label>
       </div>
+      <h3 class="step">Images des séquences <small>(une par tranche de 10 s, facultatif)</small></h3>
+      <div class="row"><button type="button" id="sMany">🖼️ Ajouter plusieurs images d’un coup</button></div>
+      <div id="sSlots" class="slots"></div>
+      <label class="check"><input type="checkbox" id="sAuto"> ✨ Créer avec l’IA les images manquantes</label>
       <p id="sEstimate" class="empty"></p>
       <div class="row"><button class="gold" type="button" id="write">Générer le scénario complet</button></div>
       <p class="msg" id="scriptMsg"></p>

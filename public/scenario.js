@@ -14,6 +14,35 @@
     const n = Number($('scenes').value), total = n * (10 * state.rates[$('sResolution').value] + state.imageFee);
     $('sEstimate').textContent = `Estimation : images ${(n * state.imagePrice).toFixed(2)} $ au maximum, vidéos ${total.toFixed(2)} $ · plafond du jour ${state.cap} $ (dépensé : ${state.spent.toFixed(2)} $).`;
   };
+  // images choisies avant la génération : une case par séquence de 10 secondes
+  const picked = new Array(30).fill(null);
+  function setPick(i, file) {
+    if (picked[i]) URL.revokeObjectURL(picked[i].url);
+    picked[i] = file ? { blob: file, url: URL.createObjectURL(file) } : null;
+  }
+  function choose(multiple, then) {
+    const input = el('input', { type: 'file', accept: 'image/*', multiple });
+    input.onchange = () => then([...input.files]);
+    input.click();
+  }
+  function renderSlots() {
+    const n = Number($('scenes').value), ratio = $('sAspect').value.replace(':', ' / ');
+    $('sSlots').replaceChildren(...Array.from({ length: n }, (_, i) => {
+      const box = el('button', { type: 'button', style: `aspect-ratio:${ratio}`, onclick: () => choose(false, ([f]) => { if (f) { setPick(i, f); renderSlots(); } }) },
+        picked[i] ? el('img', { src: picked[i].url, alt: `Image de la séquence ${i + 1}` }) : el('span', { textContent: '+ Image' }));
+      box.setAttribute('aria-label', `Choisir l’image de la séquence ${i + 1}`);
+      return el('div', { className: 'slot' }, box, el('span', { textContent: `Séquence ${i + 1} · ${i * 10}–${i * 10 + 10} s` }),
+        picked[i] && button('Retirer', () => { setPick(i, null); renderSlots(); }));
+    }));
+  }
+  $('sMany').onclick = () => choose(true, files => {
+    const free = Array.from({ length: Number($('scenes').value) }, (_, i) => i).filter(i => !picked[i]);
+    files.slice(0, free.length).forEach((f, k) => setPick(free[k], f));
+    renderSlots();
+    if (files.length > free.length) alert(`${files.length - free.length} image(s) en trop : il restait ${free.length} case(s) libre(s).`);
+  });
+  for (const id of ['scenes', 'sAspect']) $(id).addEventListener('change', renderSlots);
+  renderSlots();
   for (const id of ['scenes', 'sResolution']) $(id).addEventListener('change', estimate);
   $('subject').addEventListener('focus', estimate);
 
@@ -126,11 +155,33 @@
   };
 
   $('write').onclick = () => run($('write'), 'scriptMsg', async () => {
-    const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: $('scenes').value, aspect: $('sAspect').value, look: lookFor($('type').value) });
+    const n = Number($('scenes').value), chosen = picked.slice(0, n), auto = $('sAuto').checked;
+    const toCreate = auto ? chosen.filter(p => !p).length : 0;
+    if (toCreate && !confirm(`Après les prompts, créer ${toCreate} image(s) pour environ ${(toCreate * state.imagePrice).toFixed(2)} $ au maximum ?`)) return '';
+    const say = t => { $('scriptMsg').textContent = t; };
+    say('Écriture du plan…');
+    const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: n, aspect: $('sAspect').value, look: lookFor($('type').value) });
     await api('/api/scenario/sequence', { id: s.id, index: 0, resolution: $('sResolution').value });
     await load();
-    await writePrompts(s.id, t => { $('scriptMsg').textContent = t; });
+    let problem = '';
+    try {
+      for (let i = 0; i < s.scenes.length; i++) {
+        if (!chosen[i]) continue;
+        say(`Envoi de l’image ${i + 1}…`);
+        const job = await api('/api/photo', { image: await crop(chosen[i].blob, s.aspect), local: true });
+        await patchScene(s.id, i, { image: `/photos/${job.id}/${job.files[0].file}` });
+        setPick(i, null);
+      }
+      renderSlots();
+      await writePrompts(s.id, say);
+      if (auto) for (let i = 0; i < s.scenes.length; i++) {
+        if (scriptOf(s.id).scenes[i].image) continue;
+        say(`Création de l’image ${i + 1} sur ${s.scenes.length}… Gardez l’application ouverte.`);
+        await makeImage(s.id, i);
+      }
+    } catch (e) { problem = `Scénario enregistré, mais arrêté : ${e.message}`; }
     showScript(s.id); estimate();
-    return 'Scénario complet enregistré dans « Mes projets ».';
+    if (scriptOf(s.id).blind) problem += ' Vos images n’ont pas pu être lues : vérifiez que les prompts leur correspondent.';
+    return problem.trim() || 'Scénario complet enregistré dans « Mes projets ».';
   });
 })();

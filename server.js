@@ -338,10 +338,10 @@ async function writeScript({ subject, type, scenes, aspect = '16:9', look = 'doc
   if (!Number.isInteger(count) || count < 2 || count > 30) throw fail('Nombre de séquences : 2 à 30.');
   if (!knownAspect(aspect) || !Object.hasOwn(LOOKS, look)) throw fail('Format ou style inconnu.');
   if (!KEY) throw fail('Clé Grok absente : scénario impossible.');
-  const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion. Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur). N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":""}]}`, subject);
+  const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion. Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur) et les dialogues. Si la demande contient déjà un scénario ou un découpage, suis-le fidèlement : recopie mot pour mot ses narrations et ses répliques, avec le nom de qui parle, sans rien ajouter ni raccourcir. "dialogues" reste vide quand aucune réplique n'est prévue. N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":"","dialogues":""}]}`, subject);
   if (!Array.isArray(out.scenes) || !out.scenes.length) throw fail('Scénario vide, réessayez.', 502);
   const item = { id: Date.now().toString(36), day: today(), type, aspect, look, subject, title: String(out.titre || subject).slice(0, 120), univers: String(out.univers || '').slice(0, 4000),
-    scenes: out.scenes.slice(0, count).map(x => ({ title: String(x?.titre || ''), summary: String(x?.resume || ''), narration: String(x?.narration || ''), prompt: '' })) };
+    scenes: out.scenes.slice(0, count).map(x => ({ title: String(x?.titre || ''), summary: String(x?.resume || ''), narration: String(x?.narration || ''), dialogues: String(x?.dialogues || '').slice(0, 1000), prompt: '' })) };
   scripts.list.unshift(item); scripts.save(); return item;
 }
 
@@ -351,10 +351,24 @@ async function detailScript({ id }) {
   const item = findScript(id);
   const todo = item.scenes.map((x, i) => [x, i]).filter(([x]) => !x.prompt).slice(0, 6);
   if (!todo.length) return item;
-  const out = await askJson(`${DIRECTOR}
+  const system = `${DIRECTOR}
 
-Ici tu écris ${todo.length} prompts, un par séquence de 10 secondes. Chaque prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis à chaque fois l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Réponds uniquement en JSON : {"prompts":["",""]}`,
-    `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquences à écrire :\n${todo.map(([x, i]) => `${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})`).join('\n')}`);
+Ici tu écris ${todo.length} prompts, un par séquence de 10 secondes. Chaque prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis à chaque fois l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Quand une image est jointe pour une séquence, elle est la première image de sa vidéo : décris les personnes, les vêtements et le décor tels qu'ils y apparaissent (ils priment sur l'univers) et fais partir l'action de là. Réponds uniquement en JSON : {"prompts":["",""]}`;
+  const text = `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquences à écrire :\n${todo.map(([x, i]) => `${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})${x.dialogues ? ` Répliques, à recopier mot pour mot : ${x.dialogues}` : ''}`).join('\n')}`;
+  // les images déjà choisies sont montrées au rédacteur pour que chaque prompt leur corresponde
+  const pictures = todo.flatMap(([x, i]) => {
+    const file = x.image && path.join(PHOTOS, ...x.image.split('/').slice(2));
+    if (!file || !fs.existsSync(file)) return [];
+    const mime = file.endsWith('.png') ? 'png' : file.endsWith('.webp') ? 'webp' : 'jpeg';
+    return [{ type: 'text', text: `Image de la séquence ${i + 1} :` }, { type: 'image_url', image_url: { url: `data:image/${mime};base64,${fs.readFileSync(file, 'base64')}`, detail: 'high' } }];
+  });
+  let out;
+  try { out = await askJson(system, pictures.length ? [{ type: 'text', text }, ...pictures] : text); }
+  catch (e) {
+    if (!pictures.length) throw e;
+    out = await askJson(system, text); // le service n'a pas lu les images : prompts écrits sans elles, et signalés
+    item.blind = true;
+  }
   if (!Array.isArray(out.prompts) || out.prompts.length < todo.length) throw fail('Prompts incomplets, réessayez.', 502);
   todo.forEach(([x], n) => { x.prompt = String(out.prompts[n] || '').trim().slice(0, 3000); });
   scripts.save(); return item;
