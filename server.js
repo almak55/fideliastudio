@@ -169,6 +169,20 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
   return job;
 }
 
+// une image ne montre qu'un instant : on retire le déroulé minuté et le son, qui feraient dessiner une planche
+function stillPrompt(prompt) {
+  const titles = /^\s*(SCÈNE|ACTION|CAMÉRA|LUMIÈRE ET COULEURS|SON|QUALITÉ)\s*:?\s*/;
+  const parts = { '': [] };
+  let part = '';
+  for (let line of prompt.split(/\r?\n/)) {
+    const m = line.match(titles);
+    if (m) { part = m[1]; line = line.slice(m[0].length); parts[part] = []; }
+    if (line.trim()) parts[part].push(line.trim());
+  }
+  const first = (parts.ACTION || []).join(' ').split(/(?<=[.!?])\s+/)[0]?.replace(/^De \d+ à \d+ secondes,?\s*/i, '') || '';
+  return [...parts[''], ...(parts['SCÈNE'] || []), first, ...(parts['CAMÉRA'] || []), ...(parts['LUMIÈRE ET COULEURS'] || [])].filter(Boolean).join(' ');
+}
+
 // image de départ d'une vidéo, créée à partir du prompt ; rangée avec les photos de l'application
 const IMAGE_RESERVE = 0.15; // $ réservés, remplacés par le coût réel
 async function createImage({ prompt, aspect, look = 'chaud' }) {
@@ -183,7 +197,7 @@ async function createImage({ prompt, aspect, look = 'chaud' }) {
     const r = await fetch(OPENAI_URL + '/images/generations', {
       method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: OPENAI_MODEL, quality: 'medium', output_format: 'jpeg', size: proSize(...aspect.split(':').map(Number), 1024 * 1024),
-        prompt: `Photographie réaliste, première image d’une séquence vidéo. ${prompt.trim().slice(0, 3000)} ${LOOKS[look]} Aucun texte ni logo ajouté.` }),
+        prompt: `Photographie réaliste, première image d’une séquence vidéo. ${stillPrompt(prompt).slice(0, 3000)} ${LOOKS[look]} Une seule photo plein cadre montrant un seul instant : ni planche, ni bandes, ni collage, ni vignettes, ni texte, ni chiffres, ni logo.` }),
       signal: AbortSignal.timeout(300000),
     });
     const text = await r.text();
