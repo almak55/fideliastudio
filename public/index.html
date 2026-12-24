@@ -149,9 +149,7 @@ audio{width:100%}
   <section data-view="photo" hidden>
     <h1>Studio Photo</h1>
     <div class="panel">
-      <div class="row"><select id="style" aria-label="Retouche"><option value="amelioration">Amélioration</option><option value="restauration">Restauration</option><option value="portrait">Portrait professionnel</option></select></div>
       <input id="consigne" placeholder="Consigne en plus (facultatif)" aria-label="Consigne">
-      <label class="row" id="faithfulRow" hidden><input type="checkbox" id="faithful"> Ajouter une version « visages fidèles »</label>
       <div class="tiles">
         <label class="tile">
           <input type="file" id="camera" accept="image/*" capture="environment">
@@ -367,7 +365,7 @@ function adjustPanel(p) {
       box.append(button('Enregistrer cette version', async () => {
         msg.textContent = 'Patientez…';
         try {
-          await api('/api/photo/couleurs', { id: p.id, image: colorize(base, target, 2560, options()).toDataURL('image/jpeg', 0.92) });
+          await api('/api/photo/couleurs', { id: p.id, image: colorize(base, target, 3840, options()).toDataURL('image/jpeg', 0.92) });
           $('detail').close(); await load();
           photoItem(state.photos.find(x => x.id === p.id)).show();
         } catch (e) { msg.textContent = e.message; }
@@ -378,16 +376,16 @@ function adjustPanel(p) {
   return box;
 }
 const photoItem = p => {
-  const names = { original: 'Original', naturel: 'Proposition naturelle', studio: 'Proposition studio', fidele: 'Version fidèle', couleurs: 'Version ajustée' };
+  const names = { original: 'Original', naturel: 'Photo améliorée', studio: 'Proposition studio', fidele: 'Version fidèle', couleurs: 'Version ajustée' };
   const files = [p.original, ...p.files.map(f => f.file)];
   const best = ['couleurs', 'naturel', 'studio'].map(n => files.find(f => f.startsWith(n + '.'))).find(Boolean) || files.at(-1);
   return {
-    id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: p.style, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
+    id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: 'photo ' + p.day, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
     thumb: () => el('img', { src: `/photos/${p.id}/${best}?v=${p.cost}`, alt: '', loading: 'lazy' }),
     show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }),
       ...[...files.slice(1), files[0]].flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}?v=${Date.now()}`, alt: names[f.split('.')[0]] }), link(`/photos/${p.id}/${f}`, `${p.id}-${f}`)]),
       adjustPanel(p),
-      el('div', { className: 'row' }, button('Supprimer', () => remove('/api/photo/supprimer', p.id, 'cette photo et ses propositions'), 'danger'))); },
+      el('div', { className: 'row' }, button('Supprimer', () => remove('/api/photo/supprimer', p.id, 'cette photo et sa version améliorée'), 'danger'))); },
   };
 };
 const voiceItem = v => ({
@@ -483,7 +481,7 @@ function render() {
     if (!rows.length) $('exports').textContent = 'Aucun fichier à exporter pour le moment.';
   }
 }
-async function load() { state = await api('/api/etat'); $('faithfulRow').hidden = !state.faithfulReady; render(); }
+async function load() { state = await api('/api/etat'); render(); }
 async function run(btn, msg, fn) {
   btn.disabled = true; $(msg).textContent = 'Patientez…';
   try { $(msg).textContent = (await fn()) || ''; } catch (e) { $(msg).textContent = e.message; }
@@ -534,10 +532,9 @@ for (const id of ['camera', 'import']) $(id).onchange = async () => {
   const f = $(id).files[0]; if (!f || !state) return;
   try {
     const photo = await shrink(f);
-    const faithful = !$('faithfulRow').hidden && $('faithful').checked;
-    const cost = state.photoSimulation ? 'sans frais (simulation)' : `pour environ ${(state.photoPrice + (faithful ? state.faithfulPrice : 0)).toFixed(2)} $ au maximum`;
-    if (confirm(`Préparer deux propositions ${cost} ?`)) {
-      await api('/api/photo', { image: photo.data, width: photo.width, height: photo.height, faithful, style: $('style').value, consigne: $('consigne').value });
+    const cost = state.photoSimulation ? 'sans frais (simulation)' : `pour environ ${state.photoPrice.toFixed(2)} $ au maximum`;
+    if (confirm(`Améliorer cette photo ${cost} ?`)) {
+      await api('/api/photo', { image: photo.data, width: photo.width, height: photo.height, consigne: $('consigne').value });
       $('photoMsg').textContent = ''; await load();
     }
   } catch (e) { $('photoMsg').textContent = e.message || 'Photo illisible.'; }

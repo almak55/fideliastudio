@@ -46,4 +46,4 @@ Connexion : page /connexion, session de 30 jours, bouton « Se déconnecter » d
 
 Installation sur téléphone : manifest.webmanifest et icônes dans public/img/. Android : menu Chrome > Installer l'application. iPhone : Safari > Partager > Sur l'écran d'accueil.
 
-Studio Photo : par défaut API d'images OpenAI (deux propositions, qualité haute, grand côté 2048 px, 0,30 $ réservés par proposition). Case « visages fidèles » : version supplémentaire via Gemini. Remplace l'ancienne combinaison des couleurs.
+Studio Photo : une seule photo améliorée, en 4K (repli en 2K si refusé), 0,50 $ réservés par photo. Le prompt maître est dans prompts/photo.md. Remplace les anciennes deux propositions et la combinaison des couleurs.

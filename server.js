@@ -39,12 +39,8 @@ fs.mkdirSync(PHOTOS, { recursive: true });
 let photos = fs.existsSync(PHOTO_HISTORY) ? JSON.parse(fs.readFileSync(PHOTO_HISTORY, 'utf8')) : [];
 for (const p of photos) if (p.status === 'en cours') p.status = 'interrompu';
 const savePhotos = () => fs.writeFileSync(PHOTO_HISTORY, JSON.stringify(photos, null, 2));
-const KEEP = " Ne modifie ni les traits du visage, ni la couleur et la texture de peau, ni la coiffure. N'ajoute aucune personne.";
-const STYLES = {
-  amelioration: ['Corrige exposition, couleurs, netteté et bruit avec un rendu naturel.', 'Sublime la photo avec un éclairage et un étalonnage de studio professionnel.'],
-  restauration: ['Restaure cette photo : supprime rayures, taches et flou, sans coloriser.', 'Restaure cette photo et colorise-la de façon réaliste.'],
-  portrait: ['Fais-en un portrait professionnel : lumière douce, fond existant flouté.', 'Fais-en un portrait de studio : éclairage professionnel et fond neutre uni.'],
-};
+// prompt maître de retouche, modifiable sans toucher au code
+const PHOTO_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'photo.md'), 'utf8').trim();
 
 async function retouch(dataUrl, instruction) {
   const [, mime, data] = dataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/);
@@ -68,34 +64,30 @@ async function retouch(dataUrl, instruction) {
 const OPENAI_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_URL = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
 const OPENAI_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.6-sunburst';
-const OPENAI_RESERVE = 0.3; // $ réservés par proposition, remplacés par le coût réel
+const OPENAI_RESERVE = 0.5; // $ réservés par photo, remplacés par le coût réel
 
-const PRO = ' Le résultat doit ressembler à une photo prise par un photographe professionnel avec un boîtier plein format et un objectif de qualité : exposition équilibrée, ombres débouchées, hautes lumières maîtrisées, balance des blancs juste, couleurs riches et chaleureuses, noirs profonds, netteté fine, aucun bruit. Reste photoréaliste, sans effet artificiel. Garde le même sujet, le même cadrage et les mêmes textes visibles.';
-const PRO_STYLES = {
-  amelioration: ['Retouche professionnelle naturelle de cette photo, en conservant sa lumière d’origine.', 'Refais l’éclairage de cette photo comme en studio : lumière principale douce et directionnelle, relief, séparation du sujet et du fond, étalonnage cinéma, arrière-plan légèrement adouci.'],
-  restauration: ['Restaure cette photo : supprime rayures, taches, plis et flou, sans coloriser.', 'Restaure cette photo et colorise-la de façon réaliste.'],
-  portrait: ['Portrait professionnel : lumière douce et flatteuse, fond existant flouté avec une faible profondeur de champ.', 'Portrait de studio : éclairage à trois points et fond neutre uni élégant.'],
-};
-
-// format de sortie : mêmes proportions que la photo, grand côté 2048 px, multiples de 16
-function proSize(width, height) {
-  const ratio = Math.min(3, Math.max(1 / 3, (Number(width) / Number(height)) || 1));
-  const short = Math.floor(2048 * Math.min(ratio, 1 / ratio) / 16) * 16;
-  const edge = Math.max(688, short);
-  return ratio >= 1 ? `2048x${edge}` : `${edge}x2048`;
+// sortie 4K : mêmes proportions que la photo, multiples de 16, côté < 3840 px, 8 294 400 px au maximum
+function proSize(width, height, pixels = 8294400) {
+  const ratio = Math.min(2.9, Math.max(1 / 2.9, (Number(width) / Number(height)) || 1));
+  let w = Math.sqrt(pixels * ratio), h = w / ratio;
+  const k = Math.min(1, 3824 / Math.max(w, h));
+  const step = v => Math.floor(v * k / 16) * 16;
+  return `${step(w)}x${step(h)}`;
 }
 
-async function proRetouch(job, image, instruction) {
+async function proRetouch(job, image, instruction, size = job.size) {
   const [, mime, data] = image.match(/^data:(image\/[a-z]+);base64,(.+)$/);
   const form = new FormData();
   form.append('model', OPENAI_MODEL);
   form.append('prompt', instruction);
   form.append('quality', 'high');
-  form.append('size', job.size);
+  form.append('size', size);
   form.append('output_format', 'jpeg');
   form.append('image[]', new Blob([Buffer.from(data, 'base64')], { type: mime }), job.original);
   const r = await fetch(OPENAI_URL + '/images/edits', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}` }, body: form, signal: AbortSignal.timeout(300000) });
   const text = await r.text();
+  // la 4K est encore expérimentale chez le fournisseur : en cas de refus, un essai en 2K
+  if (r.status === 400 && size === job.size) { console.error('4K refusée', text.slice(0, 300)); return proRetouch(job, image, instruction, job.smallSize); }
   if (!r.ok) { if (r.status < 500) job.cost -= OPENAI_RESERVE; throw providerError('Retouche photo', r.status, text); }
   const out = JSON.parse(text);
   const u = out.usage;
@@ -114,42 +106,33 @@ function saveColors({ id, image }) {
   savePhotos(); return job;
 }
 
-async function processPhoto(job, image, consigne, faithful) {
-  const more = consigne ? ' ' + consigne : '';
-  const tasks = OPENAI_KEY
-    ? [['naturel', () => proRetouch(job, image, PRO_STYLES[job.style][0] + PRO + more + KEEP)],
-       ['studio', () => proRetouch(job, image, PRO_STYLES[job.style][1] + PRO + more + KEEP)]]
-    : [['studio', () => retouch(image, STYLES[job.style][1] + more + KEEP)]];
-  if (GEMINI_KEY && (faithful || !OPENAI_KEY)) tasks.push(['fidele', () => retouch(image, STYLES[job.style][0] + more + KEEP)]);
-  const results = await Promise.allSettled(tasks.map(async ([name, run]) => {
-    const out = await run();
+async function processPhoto(job, image, consigne) {
+  const instruction = PHOTO_PROMPT + (consigne ? `\n\nDemande complémentaire de l’utilisateur : ${consigne}` : '');
+  try {
+    const out = OPENAI_KEY ? await proRetouch(job, image, instruction) : await retouch(image, instruction);
+    const name = OPENAI_KEY ? 'naturel' : 'fidele';
     const file = `${name}.${out.ext}`;
     if (!job.deleted) fs.writeFileSync(path.join(PHOTOS, job.id, file), out.data);
-    return { name, file };
-  }));
-  job.files = results.filter(r => r.status === 'fulfilled').map(r => r.value);
-  const failed = results.find(r => r.status === 'rejected');
-  if (failed) job.error = failed.reason.message;
+    job.files = [{ name, file }];
+  } catch (e) { job.error = e.message; }
   job.status = job.files.length ? 'prêt' : 'échec';
   savePhotos();
 }
 
-const photoPrice = () => OPENAI_KEY ? 2 * OPENAI_RESERVE : GEMINI_KEY ? 2 * PHOTO_RATE : 0;
+const photoPrice = () => OPENAI_KEY ? OPENAI_RESERVE : GEMINI_KEY ? PHOTO_RATE : 0;
 
-function newPhoto({ image, style, consigne, width, height, faithful }) {
+function newPhoto({ image, consigne, width, height }) {
   if (!/^data:image\/(png|jpeg|webp);base64,/.test(image || '')) throw fail('Photo PNG, JPEG ou WebP attendue.');
-  if (!Object.hasOwn(STYLES, style)) throw fail('Type de retouche inconnu.');
-  const extra = faithful === true && OPENAI_KEY && GEMINI_KEY ? PHOTO_RATE : 0;
-  const price = photoPrice() + extra;
+  const price = photoPrice();
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  const job = { id: Date.now().toString(36), day: today(), style, size: proSize(width, height), cost: price, status: 'en cours', files: [] };
+  const job = { id: Date.now().toString(36), day: today(), size: proSize(width, height), smallSize: proSize(width, height, 2048 * 1152), cost: price, status: 'en cours', files: [] };
   const [, ext, data] = image.match(/^data:image\/([a-z]+);base64,(.+)$/);
   job.original = `original.${ext === 'jpeg' ? 'jpg' : ext}`;
   fs.mkdirSync(path.join(PHOTOS, job.id));
   fs.writeFileSync(path.join(PHOTOS, job.id, job.original), Buffer.from(data, 'base64'));
   photos.unshift(job); savePhotos();
   if (!OPENAI_KEY && !GEMINI_KEY) { job.status = 'simulé'; savePhotos(); return job; }
-  processPhoto(job, image, String(consigne || '').slice(0, 500), faithful === true).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
+  processPhoto(job, image, String(consigne || '').slice(0, 500)).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
   return job;
 }
 
@@ -594,7 +577,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/photo/couleurs') return send(200, saveColors(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), faithfulReady: !!(OPENAI_KEY && GEMINI_KEY), faithfulPrice: PHOTO_RATE, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));
