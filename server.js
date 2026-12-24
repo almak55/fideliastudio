@@ -245,7 +245,7 @@ LUMIÈRE ET COULEURS (selon le style demandé)
 SON (ambiance ; pas de narrateur ni de dialogue sauf demande explicite)
 QUALITÉ (rendu photoréaliste, anatomie et visages naturels et identiques du début à la fin, aucun texte ni logo ajouté)
 Respecte la demande : garde ses personnes, lieux et objets, n'en change pas l'histoire. 250 mots au plus.
-Si la demande ne décrit qu'un style ou une qualité d'image, sans aucun sujet, lieu ni action, réponds uniquement : SCENE_MANQUANTE`;
+Si la demande ne décrit qu'un style ou une qualité d'image, sans aucun sujet, lieu ni action, propose une scène simple qui met ce style en valeur, et commence ta réponse par la seule ligne SCENE_PROPOSEE, suivie du prompt complet.`;
 
 async function enrich({ request, duration, look, aspect }) {
   if (!request || !request.trim()) throw fail('Décrivez la séquence voulue.');
@@ -259,8 +259,9 @@ async function enrich({ request, duration, look, aspect }) {
     ],
   });
   const prompt = data.choices[0].message.content.trim();
-  if (prompt.includes('SCENE_MANQUANTE')) return { prompt: '', note: 'Décrivez d’abord la scène (qui, où, quelle action). Le style se choisit dans la liste.' };
-  return { prompt: prompt.slice(0, 3500) };
+  const proposed = prompt.startsWith('SCENE_PROPOSEE');
+  return { prompt: prompt.replace('SCENE_PROPOSEE', '').trim().slice(0, 3500),
+    note: proposed ? 'Vous n’avez saisi qu’un style : la scène ci-dessous est une proposition. Pour la vôtre, écrivez qui, où et quelle action, puis relancez.' : undefined };
 }
 
 // rendu ajouté à chaque prompt vidéo ; « chaud » par défaut
