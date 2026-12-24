@@ -2,8 +2,10 @@
 'use strict';
 (() => {
   const sLook = $('sLook');
-  sLook.append(...[...$('look').options].map(o => el('option', { value: o.value, textContent: o.textContent })));
-  sLook.value = 'documentaire';
+  // « Documentaire » et « Reportage » se choisissent dans le type : l'ambiance ne les répète pas
+  sLook.append(el('option', { value: 'auto', textContent: 'Automatique' }),
+    ...[...$('look').options].filter(o => !['documentaire', 'reportage'].includes(o.value)).map(o => el('option', { value: o.value, textContent: o.textContent })));
+  const lookFor = type => sLook.value !== 'auto' ? sLook.value : { documentaire: 'documentaire', reportage: 'reportage', film: 'chaud', serie: 'chaud' }[type] || 'naturel';
   let working = false; // une seule fabrication à la fois
 
   const videoCost = s => 10 * state.rates[s.resolution] + state.imageFee;
@@ -124,7 +126,7 @@
   };
 
   $('write').onclick = () => run($('write'), 'scriptMsg', async () => {
-    const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: $('scenes').value, aspect: $('sAspect').value, look: sLook.value });
+    const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: $('scenes').value, aspect: $('sAspect').value, look: lookFor($('type').value) });
     await api('/api/scenario/sequence', { id: s.id, index: 0, resolution: $('sResolution').value });
     await load();
     await writePrompts(s.id, t => { $('scriptMsg').textContent = t; });
