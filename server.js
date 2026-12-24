@@ -48,7 +48,20 @@ const PHOTO_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'photo.md')
 
 // règles de dialogue jointes à chaque vidéo ; version courte si le prompt est déjà long
 const DIALOGUE_RULES = fs.readFileSync(path.join(__dirname, 'prompts', 'dialogue.md'), 'utf8').trim();
-const DIALOGUE_SHORT = 'STRICT DIALOGUE RULES: only the explicitly assigned character speaks, one at a time, exact French words, perfect lip sync, no added voices or lines. Everyone else keeps their mouth closed. During narration or voice-over, no visible person moves their lips. Keep the same faces, voices and clothes.';
+const DIALOGUE_SHORT = `STRICT DIALOGUE AND LIP-SYNC RULES (highest priority):
+1. Every line is assigned to one named character; only that character speaks.
+2. One speaker at a time: no overlap, background talk, whispers or extra voices.
+3. Non-speakers keep mouths closed: no mouthing or imitation.
+4. During narration or voice-over, no visible person moves their lips.
+5. Perfect lip sync with the French syllables; no early or leftover mouth movement.
+6. Say each line exactly as written: nothing invented, changed, repeated, omitted or swapped.
+7. Clear natural French; keep each voice's accent, age, tone and pace.
+8. Complete every sentence, about 2 s between turns when possible, never rush speech.
+9. Interviews: the interviewee looks at the interviewer, not the camera; an off-camera interviewer stays unseen.
+10. Same faces, voices and clothes throughout.
+11. No added commentary or vocal reactions.
+12. Check all of this before generating.
+A character without an assigned line must not speak.`;
 const VIDEO_PROMPT_MAX = 4096; // limite du service vidéo
 
 async function retouch(dataUrl, instruction) {
