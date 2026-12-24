@@ -263,6 +263,7 @@ async function xai(route, body, timeout = 60000) {
 
 function providerError(label, status, body) {
   console.error(label, status, String(body).slice(0, 500));
+  if (status === 400 && /moderation|safety|content[ _-]?policy/i.test(body)) return new Error(`${label} : refusée par le filtre de contenu du service (code ${status}).`);
   const why = status === 401 || status === 403 ? 'clé refusée' : status === 429 ? 'quota ou crédit épuisé' : status >= 500 ? 'service momentanément indisponible' : 'demande refusée';
   return new Error(`${label} : ${why} (code ${status}).`);
 }
@@ -617,7 +618,7 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
     job.requestId = (await xai('/videos/generations', body)).request_id;
   } catch (e) {
     job.status = 'échec'; job.error = e.message;
-    if (/API xAI 4\d\d/.test(e.message)) job.cost = 0; // demande refusée
+    if (/code 4\d\d/.test(e.message)) job.cost = 0; // demande refusée : rien à compter
     save(); throw fail(e.message, 502);
   }
   save(); return job;

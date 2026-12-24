@@ -113,10 +113,15 @@
     if (!confirm(question)) return;
     working = true;
     const say = t => { const m = $('detail').querySelector('.batch'); if (m) m.textContent = t; $('scriptMsg').textContent = t; };
-    let done = 0;
+    let done = 0; const refused = [];
     try {
-      for (const i of todo) { say(`${label} ${done + 1} sur ${todo.length}… Gardez l’application ouverte.`); await step(i); done++; if ($('detail').open) showScript(id); }
-      say(`${label} : ${done} sur ${todo.length}, terminé.`);
+      for (const i of todo) {
+        say(`${label} ${done + refused.length + 1} sur ${todo.length}… Gardez l’application ouverte.`);
+        try { await step(i); done++; }
+        catch (e) { if (!/filtre de contenu/.test(e.message)) throw e; refused.push(i + 1); } // un refus n'arrête pas les autres
+        if ($('detail').open) showScript(id);
+      }
+      say(refused.length ? `${label} : ${done} sur ${todo.length}. Refus du filtre de contenu pour la séquence ${refused.join(', ')} : adoucissez son prompt ou choisissez une image dans « Ma galerie ».` : `${label} : ${done} sur ${todo.length}, terminé.`);
     } catch (e) { say(`Arrêt après ${done} sur ${todo.length} : ${e.message}`); }
     working = false;
   }
