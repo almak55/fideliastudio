@@ -55,7 +55,20 @@
     await api('/api/scenario/sequence', { id, index, ...data });
     await load();
   }
-  async function writePrompts(id, say) {
+  // une seule écriture à la fois par scénario ; la raison d'un arrêt reste affichée dans sa fenêtre
+  const writing = new Map(), problems = new Map();
+  function refreshWindow(id) { // sans effacer un texte en cours de saisie
+    const d = $('detail');
+    if (d.open && d.dataset.script === id && !(d.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA')) showScript(id);
+  }
+  function writePrompts(id, say) {
+    if (!writing.has(id)) {
+      problems.delete(id);
+      writing.set(id, runPrompts(id, say).then(() => writing.delete(id), e => { writing.delete(id); problems.set(id, e.message); refreshWindow(id); throw e; }));
+    }
+    return writing.get(id);
+  }
+  async function runPrompts(id, say) {
     let s = scriptOf(id);
     while (s.scenes.some(x => !x.prompt)) {
       say(`Prompts : ${s.scenes.filter(x => x.prompt).length} sur ${s.scenes.length}…`);
@@ -68,6 +81,7 @@
         }
       }
       await load(); s = scriptOf(id);
+      refreshWindow(id);
     }
   }
 
@@ -133,14 +147,20 @@
     const s = scriptOf(id);
     if (!s) return;
     const scroll = $('detail').scrollTop, note = $('detail').querySelector('.batch')?.textContent || '';
-    const missingImages = s.scenes.map((x, i) => i).filter(i => !s.scenes[i].image);
+    const missingImages = s.scenes.map((x, i) => i).filter(i => !s.scenes[i].image && s.scenes[i].prompt);
+    const written = s.scenes.filter(x => x.prompt).length;
+    $('detail').dataset.script = id;
     const missingVideos = s.scenes.map((x, i) => i).filter(i => !videoOf(s.scenes[i]));
     const ready = s.scenes.map(videoOf).filter(j => j && j.file);
     open(s.title,
-      el('p', { textContent: `${s.scenes.length} séquences de 10 s · ${s.aspect || '16:9'} · ${s.resolution || '720p'} · images : ${s.scenes.length - missingImages.length}, vidéos prêtes : ${ready.length}` }),
+      el('p', { textContent: `${s.scenes.length} séquences de 10 s · ${s.aspect || '16:9'} · ${s.resolution || '720p'} · images : ${s.scenes.filter(x => x.image).length}, vidéos prêtes : ${ready.length}` }),
       el('p', { className: 'msg batch', textContent: note }),
+      written < s.scenes.length && el('p', { className: 'msg writing', textContent: writing.has(id) ? `Écriture des prompts en cours : ${written} sur ${s.scenes.length}…`
+        : `${problems.has(id) ? `Écriture arrêtée : ${problems.get(id)} ` : ''}Prompts écrits : ${written} sur ${s.scenes.length}. Touchez « Terminer les prompts ».` }),
       el('div', { className: 'row' },
-        s.scenes.some(x => !x.prompt) && button('Terminer les prompts', async () => { try { await writePrompts(id, t => { $('detail').querySelector('.batch').textContent = t; }); showScript(id); } catch (e) { alert(e.message); } }, 'gold'),
+        written < s.scenes.length && !writing.has(id) && button('Terminer les prompts', async () => {
+          const done = writePrompts(id, () => {}); showScript(id);
+          try { await done; showScript(id); } catch (e) { alert(e.message); } }, 'gold'),
         button('1. Créer toutes les images manquantes', () => batch(id, missingImages,
           `Créer ${missingImages.length} image(s) pour environ ${(missingImages.length * state.imagePrice).toFixed(2)} $ au maximum ?`, 'Image', i => makeImage(id, i)), 'gold'),
         button('2. Générer toutes les vidéos', () => batch(id, missingVideos.filter(i => s.scenes[i].prompt),
@@ -154,7 +174,7 @@
         button('Narration en voix', () => { $('voiceText').value = s.scenes.map(x => x.narration).join('\n\n'); $('detail').close(); go('voix'); }),
         button('Copier le prompt complet', () => navigator.clipboard.writeText(fullText(s)).then(() => alert('Prompt complet copié.'), () => alert('Copie impossible sur cet appareil.')))),
       ...s.scenes.map((x, i) => {
-        const prompt = el('textarea', { rows: 6, value: x.prompt, style: 'width:100%' }); prompt.setAttribute('aria-label', `Prompt de la séquence ${i + 1}`);
+        const prompt = el('textarea', { rows: 6, value: x.prompt, style: 'width:100%', placeholder: writing.has(id) ? 'Prompt en cours d’écriture…' : 'Prompt pas encore écrit : touchez « Terminer les prompts ».' }); prompt.setAttribute('aria-label', `Prompt de la séquence ${i + 1}`);
         prompt.onchange = () => patchScene(id, i, { prompt: prompt.value }).catch(e => alert(e.message));
         const job = videoOf(x), one = (label, fn) => button(label, async e => { const b = e.target; b.disabled = true; b.textContent = 'Patientez…'; try { await fn(); showScript(id); } catch (err) { alert(err.message); b.disabled = false; b.textContent = label; } });
         return el('div', { className: 'panel', style: 'margin-top:10px' },
@@ -179,7 +199,7 @@
     const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: n, aspect: $('sAspect').value, look: lookFor($('type').value) });
     await api('/api/scenario/sequence', { id: s.id, index: 0, resolution: $('sResolution').value });
     await load();
-    let problem = '';
+    let problem = ''; const refused = [];
     try {
       for (let i = 0; i < s.scenes.length; i++) {
         if (!chosen[i]) continue;
@@ -193,9 +213,11 @@
       if (auto) for (let i = 0; i < s.scenes.length; i++) {
         if (scriptOf(s.id).scenes[i].image) continue;
         say(`Création de l’image ${i + 1} sur ${s.scenes.length}… Gardez l’application ouverte.`);
-        await makeImage(s.id, i);
+        try { await makeImage(s.id, i); }
+        catch (e) { if (!/filtre de contenu/.test(e.message)) throw e; refused.push(i + 1); } // un refus n'arrête pas les autres
       }
     } catch (e) { problem = `Scénario enregistré, mais arrêté : ${e.message}`; }
+    if (refused.length) problem += ` Image refusée par le filtre de contenu pour la séquence ${refused.join(', ')}.`;
     showScript(s.id); estimate();
     if (scriptOf(s.id).blind) problem += ' Vos images n’ont pas pu être lues : vérifiez que les prompts leur correspondent.';
     return problem.trim() || 'Scénario complet enregistré dans « Mes projets ».';
