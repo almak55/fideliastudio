@@ -47,3 +47,5 @@ Connexion : page /connexion, session de 30 jours, bouton « Se déconnecter » d
 Installation sur téléphone : manifest.webmanifest et icônes dans public/img/. Android : menu Chrome > Installer l'application. iPhone : Safari > Partager > Sur l'écran d'accueil.
 
 Studio Photo : une seule photo améliorée, en 4K (repli en 2K si refusé), 0,50 $ réservés par photo. Le prompt maître est dans prompts/photo.md. Remplace les anciennes deux propositions et la combinaison des couleurs.
+
+Studio Photo : public/studio.js contient la Caméra Pro (modes, grille, niveau, retardateur, réglages matériels selon le téléphone), l'AI Photo Lab (retouche locale gratuite, options IA, export JPEG/PNG/WebP/TIFF) et le mode FideliA AI Smart. Non disponible : suivi visage/yeux, HDR, sortie 8K.
