@@ -164,8 +164,8 @@ dialog.full>*{flex:none}
       <div class="row">
         <button id="mic" type="button">Dicter</button>
         <select id="duration" aria-label="Durée"><option value="3">3 s</option><option value="6" selected>6 s</option><option value="10">10 s</option><option value="15">15 s</option></select>
-        <select id="aspect" aria-label="Format"><option>16:9</option><option>9:16</option></select>
-        <select id="resolution" aria-label="Qualité"><option>720p</option><option>480p</option></select>
+        <select id="aspect" aria-label="Format"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option><option>5:4</option><option>4:3</option><option>3:4</option><option>3:2</option><option>2:3</option><option>21:9</option></select>
+        <select id="resolution" aria-label="Qualité"><option>720p</option><option value="1080p">1080p (agrandi)</option><option>480p</option></select>
         <select id="look" aria-label="Style"></select>
       </div>
       <h3 class="step">1. Le prompt</h3>
@@ -458,6 +458,7 @@ function render() {
   if (!state) return;
   $('budget').textContent = `Budget du jour : ${state.spent.toFixed(2)} $ / ${state.cap} $` + (state.simulation ? ' · simulation' : '');
   $('price').textContent = `Coût estimé : ${price().toFixed(2)} $`;
+  for (const o of $('aspect').options) if (['4:5', '5:4'].includes(o.value)) o.hidden = o.disabled = !state.montageReady;
   $('voicePrice').textContent = `Coût estimé : ${voicePrice().toFixed(3)} $`;
   const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem), songs = state.songs.map(songItem), films = state.films.map(filmItem);
   $('musicPrice').textContent = `Coût : ${($('versions').value * state.musicPrice).toFixed(2)} $`;
@@ -515,17 +516,26 @@ $('assemble').onclick = () => run($('assemble'), 'filmMsg', async () => {
 });
 for (const id of ['duration', 'resolution']) $(id).onchange = render;
 // image de départ : galerie du téléphone, photos de l'application ou création par l'IA
+let source = null; // image d'origine, recadrée à nouveau si le format change
 function setImage(data) {
+  if (!data) source = null;
   image = data; $('startBox').hidden = !data;
   if (data) $('startImage').src = data; else $('startImage').removeAttribute('src');
   render();
 }
 async function useImage(blob) { // réduite à 1920 px : envoi rapide, quelle que soit la taille d'origine
-  const bmp = await createImageBitmap(blob), k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
-  const cv = el('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
-  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  source = await createImageBitmap(blob);
+  cropImage();
+}
+function cropImage() { // recadrage centré au format de la vidéo, pour éviter toute déformation
+  if (!source) return;
+  const [a, b] = $('aspect').value.split(':').map(Number);
+  const w = Math.min(source.width, source.height * a / b), h = w * b / a, k = Math.min(1, 1920 / Math.max(w, h));
+  const cv = el('canvas', { width: Math.round(w * k), height: Math.round(h * k) });
+  cv.getContext('2d').drawImage(source, (source.width - w) / 2, (source.height - h) / 2, w, h, 0, 0, cv.width, cv.height);
   setImage(cv.toDataURL('image/jpeg', 0.92));
 }
+$('aspect').onchange = cropImage;
 const useUrl = async url => { const r = await fetch(url); if (!r.ok) throw new Error('Image introuvable.'); await useImage(await r.blob()); };
 $('fromDevice').onclick = () => $('image').click();
 $('image').onchange = () => {

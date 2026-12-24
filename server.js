@@ -18,7 +18,11 @@ const BASE = process.env.XAI_BASE_URL || 'https://api.x.ai/v1';
 const VIDEO_MODEL = process.env.XAI_VIDEO_MODEL || 'grok-imagine-video-1.5-lite';
 const TEXT_MODEL = process.env.XAI_TEXT_MODEL || 'grok-4.7';
 const DAILY_CAP = Number(process.env.PLAFOND_JOUR_USD) || 5;
-const RATES = { '480p': 0.02, '720p': 0.03 }; // $/s, à vérifier sur la page tarifs xAI
+const RATES = { '480p': 0.02, '720p': 0.03, '1080p': 0.14 }; // $/s, à vérifier sur la page tarifs xAI
+// formats acceptés tels quels par le service vidéo, et formats obtenus en recadrant l'un d'eux (ffmpeg)
+const ASPECTS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'];
+const CROPPED = { '4:5': '3:4', '5:4': '4:3' };
+const knownAspect = a => ASPECTS.includes(a) || Object.hasOwn(CROPPED, a);
 const IMAGE_FEE = 0.01;
 const PASSWORD = process.env.APP_PASSWORD || '';
 if (PASSWORD && PASSWORD.length < 12) throw new Error('APP_PASSWORD : 12 caractères minimum.');
@@ -169,7 +173,7 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
 const IMAGE_RESERVE = 0.15; // $ réservés, remplacés par le coût réel
 async function createImage({ prompt, aspect, look = 'chaud' }) {
   if (!prompt || !prompt.trim()) throw fail('Générez ou écrivez d’abord le prompt.');
-  if (!['16:9', '9:16'].includes(aspect)) throw fail('Format : 16:9 ou 9:16.');
+  if (!knownAspect(aspect)) throw fail('Format inconnu.');
   if (!Object.hasOwn(LOOKS, look)) throw fail('Ambiance inconnue.');
   if (!OPENAI_KEY) throw fail('La création d’image n’est pas disponible (clé manquante).');
   if (spentToday() + IMAGE_RESERVE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
@@ -178,7 +182,7 @@ async function createImage({ prompt, aspect, look = 'chaud' }) {
   try {
     const r = await fetch(OPENAI_URL + '/images/generations', {
       method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: OPENAI_MODEL, quality: 'medium', output_format: 'jpeg', size: aspect === '9:16' ? '720x1280' : '1280x720',
+      body: JSON.stringify({ model: OPENAI_MODEL, quality: 'medium', output_format: 'jpeg', size: proSize(...aspect.split(':').map(Number), 1024 * 1024),
         prompt: `Photographie réaliste, première image d’une séquence vidéo. ${prompt.trim().slice(0, 3000)} ${LOOKS[look]} Aucun texte ni logo ajouté.` }),
       signal: AbortSignal.timeout(300000),
     });
@@ -490,8 +494,9 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   duration = Number(duration);
   if (!prompt || !prompt.trim()) throw fail('Prompt vide.');
   if (!Number.isInteger(duration) || duration < 1 || duration > 15) throw fail('Durée : 1 à 15 secondes.');
-  if (!Object.hasOwn(RATES, resolution)) throw fail('Résolution : 480p ou 720p.');
-  if (!['16:9', '9:16'].includes(aspect)) throw fail('Format : 16:9 ou 9:16.');
+  if (!Object.hasOwn(RATES, resolution)) throw fail('Résolution : 480p, 720p ou 1080p.');
+  if (!knownAspect(aspect)) throw fail('Format inconnu.');
+  if (CROPPED[aspect] && !HAS_FFMPEG) throw fail('Ce format demande l’outil de montage, absent du serveur.');
   if (image && !/^data:image\/(png|jpeg|webp);base64,/.test(image)) throw fail('Image PNG, JPEG ou WebP attendue.');
   if (!Object.hasOwn(LOOKS, look)) throw fail('Ambiance inconnue.');
   let finalPrompt = prompt.trim();
@@ -504,7 +509,9 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   jobs.unshift(job); save(); // réservé avant l'appel pour que le plafond tienne
   if (!KEY) { job.status = 'simulé'; save(); return job; }
   try {
-    const body = { model: VIDEO_MODEL, prompt: job.prompt, duration, resolution, aspect_ratio: aspect };
+    const body = { model: VIDEO_MODEL, prompt: job.prompt, duration, resolution };
+    // avec une image déjà recadrée au format 4:5 ou 5:4, la vidéo suit l'image
+    if (!image || !CROPPED[aspect]) body.aspect_ratio = CROPPED[aspect] || aspect;
     if (image) body.image = { url: image };
     job.requestId = (await xai('/videos/generations', body)).request_id;
   } catch (e) {
@@ -515,7 +522,28 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   save(); return job;
 }
 
-async function refresh(id) {
+// recadrage centré au format demandé ; sans effet si la vidéo l'a déjà
+async function cropVideo(job) {
+  const [w, h] = job.aspect.split(':').map(Number);
+  const source = path.join(VIDEOS, job.file), out = source.replace(/\.mp4$/, '-recadre.mp4');
+  try {
+    await ffmpeg(['-i', source, '-vf', `crop='min(iw,trunc(ih*${w}/${h}/2)*2)':'min(ih,trunc(iw*${h}/${w}/2)*2)'`,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', out]);
+    fs.renameSync(out, source);
+  } catch (e) {
+    console.error('Recadrage', e.message); fs.rmSync(out, { force: true });
+    job.error = 'Recadrage impossible : la vidéo est gardée dans son format d’origine.';
+  }
+}
+
+// deux visites pendant le téléchargement ne doivent pas le lancer deux fois
+const refreshing = new Map();
+function refresh(id) {
+  if (!refreshing.has(id)) refreshing.set(id, fetchVideo(id).finally(() => refreshing.delete(id)));
+  return refreshing.get(id);
+}
+
+async function fetchVideo(id) {
   const job = jobs.find(j => j.id === id);
   if (!job) throw fail('Séquence inconnue.', 404);
   if (job.deleted || job.status !== 'en cours' || !job.requestId) return job;
@@ -527,6 +555,7 @@ async function refresh(id) {
     if (job.deleted) return job; // supprimée pendant le téléchargement
     job.file = `sequence-${job.id}.mp4`; // les liens xAI sont temporaires : on garde le fichier
     fs.writeFileSync(path.join(VIDEOS, job.file), bytes);
+    if (CROPPED[job.aspect]) await cropVideo(job);
     job.status = 'prêt';
   } else if (['failed', 'expired'].includes(data.status)) {
     job.status = 'échec'; job.error = data.error?.message || data.status;
