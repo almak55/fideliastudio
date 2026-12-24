@@ -149,12 +149,16 @@ dialog.full>*{flex:none}
   <section data-view="scenario" hidden>
     <h1>Scénario IA</h1>
     <div class="panel">
-      <textarea id="subject" rows="4" placeholder="De quoi parle votre projet ?" aria-label="Sujet"></textarea>
+      <textarea id="subject" rows="9" maxlength="8000" placeholder="Le thème et toutes vos précisions : sujet, personnages, lieux, époque, ton, déroulement, message final, dialogues éventuels…" aria-label="Thème et précisions"></textarea>
       <div class="row">
         <select id="type" aria-label="Type"><option value="documentaire">Documentaire</option><option value="film">Film</option><option value="serie">Série</option><option value="reportage">Reportage</option><option value="scenario">Scénario libre</option></select>
-        <select id="scenes" aria-label="Nombre de scènes"><option value="3">3 scènes (30 s)</option><option value="6" selected>6 scènes (1 min)</option><option value="12">12 scènes (2 min)</option><option value="18">18 scènes (3 min)</option><option value="30">30 scènes (5 min)</option></select>
-        <button class="gold" type="button" id="write">Écrire le scénario</button>
+        <select id="scenes" aria-label="Durée totale"><option value="3">Durée : 30 s (3 séquences)</option><option value="6" selected>Durée : 1 min (6 séquences)</option><option value="12">Durée : 2 min (12 séquences)</option><option value="18">Durée : 3 min (18 séquences)</option><option value="30">Durée : 5 min (30 séquences)</option></select>
+        <select id="sAspect" aria-label="Format"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select>
+        <select id="sResolution" aria-label="Qualité"><option>720p</option><option value="1080p">1080p (agrandi)</option><option>480p</option></select>
+        <select id="sLook" aria-label="Style"></select>
       </div>
+      <p id="sEstimate" class="empty"></p>
+      <div class="row"><button class="gold" type="button" id="write">Générer le scénario complet</button></div>
       <p class="msg" id="scriptMsg"></p>
     </div>
   </section>
@@ -426,13 +430,9 @@ function renderMontage() {
   if (!state.montageReady) $('filmMsg').textContent = 'Outil de montage (ffmpeg) absent du serveur.';
 }
 const scriptItem = s => ({
-  id: s.id, title: s.title, text: `${s.type} · ${s.scenes.length} scènes`, search: s.title + ' ' + s.scenes.map(x => x.narration).join(' '),
+  id: s.id, title: s.title, text: `${s.type} · ${s.scenes.length} séquences`, search: s.title + ' ' + s.scenes.map(x => x.narration).join(' '),
   thumb: () => el('img', { src: `/img/${s.type === 'documentaire' ? 'doc' : s.type}.jpg`, alt: '' }),
-  show() { open(s.title,
-    el('div', { className: 'row' }, button('Narration complète en voix', () => { $('voiceText').value = s.scenes.map(x => x.narration).join('\n\n'); $('detail').close(); go('voix'); }, 'gold')),
-    ...s.scenes.map((x, i) => el('div', { className: 'panel', style: 'margin-top:10px' }, el('b', { textContent: `${i + 1}. ${x.title}` }), el('div', { textContent: x.narration }), el('small', { textContent: x.prompt }),
-      el('div', { className: 'row' }, button('Créer la vidéo de cette scène', () => { $('prompt').value = x.prompt; $('duration').value = '10'; $('detail').close(); go('video'); })))),
-    el('div', { className: 'row' }, button('Supprimer le scénario', () => remove('/api/scenario/supprimer', s.id, 'ce scénario'), 'danger'))); },
+  show() { showScript(s.id); },
 });
 
 // galerie paginée : l'écran reste net quel que soit le nombre d'éléments
@@ -493,10 +493,6 @@ $('go').onclick = () => run($('go'), 'msg', async () => {
   await api('/api/generer', { prompt: $('prompt').value || $('request').value, duration: $('duration').value,
     resolution: $('resolution').value, aspect: $('aspect').value, look: $('look').value, image });
   await load(); return 'Demande envoyée. La vidéo apparaîtra dans « Mes projets ».';
-});
-$('write').onclick = () => run($('write'), 'scriptMsg', async () => {
-  const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: $('scenes').value });
-  await load(); scriptItem(s).show(); return 'Scénario enregistré dans « Mes projets ».';
 });
 $('speak').onclick = () => run($('speak'), 'voiceMsg', async () => {
   if (!confirm(`Créer cette narration pour environ ${voicePrice().toFixed(3)} $ ?`)) return '';
@@ -588,4 +584,5 @@ go(fromHash());
 load().catch(e => { $('budget').textContent = e.message; });
 </script>
 <script src="/enhance.js"></script>
+<script src="/scenario.js"></script>
 <script src="/studio.js"></script></body></html>

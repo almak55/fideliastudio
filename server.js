@@ -323,27 +323,53 @@ const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo'];
 const VOICE_RATE = 0.000015; // $ par caractère (15 $ par million)
 const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée' };
 
-async function writeScript({ subject, type, scenes }) {
-  subject = String(subject || '').trim().slice(0, 3000);
+// scénario en deux temps : le plan d'abord (univers, narration), puis les prompts par lots de 6 séquences
+async function askJson(system, user) {
+  const data = await xai('/chat/completions', { model: TEXT_MODEL, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }, 240000);
+  try { const t = data.choices[0].message.content; return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); }
+  catch { throw fail('Réponse illisible du service de texte, réessayez.', 502); }
+}
+
+async function writeScript({ subject, type, scenes, aspect = '16:9', look = 'documentaire' }) {
+  subject = String(subject || '').trim().slice(0, 8000);
   const count = Number(scenes);
-  if (!subject) throw fail('Indiquez le sujet.');
+  if (!subject) throw fail('Indiquez le thème.');
   if (!Object.hasOwn(TYPES, type)) throw fail('Type inconnu.');
-  if (!Number.isInteger(count) || count < 2 || count > 30) throw fail('Nombre de scènes : 2 à 30.');
+  if (!Number.isInteger(count) || count < 2 || count > 30) throw fail('Nombre de séquences : 2 à 30.');
+  if (!knownAspect(aspect) || !Object.hasOwn(LOOKS, look)) throw fail('Format ou style inconnu.');
   if (!KEY) throw fail('Clé Grok absente : scénario impossible.');
-  const data = await xai('/chat/completions', {
-    model: TEXT_MODEL,
-    messages: [
-      { role: 'system', content: `Tu écris le scénario de ${TYPES[type]} en ${count} scènes de 10 secondes. Pour chaque scène : un titre court, la narration en français (25 mots au plus, dite par un seul narrateur) et un prompt vidéo en français (sujet, décor, lumière, mouvement de caméra, sans dialogue). N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","scenes":[{"titre":"","narration":"","prompt":""}]}` },
-      { role: 'user', content: subject },
-    ],
-  }, 240000);
-  let out;
-  try { const t = data.choices[0].message.content; out = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); }
-  catch { throw fail('Réponse de Grok illisible, réessayez.', 502); }
+  const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion. Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur). N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":""}]}`, subject);
   if (!Array.isArray(out.scenes) || !out.scenes.length) throw fail('Scénario vide, réessayez.', 502);
-  const item = { id: Date.now().toString(36), day: today(), type, title: String(out.titre || subject).slice(0, 120),
-    scenes: out.scenes.slice(0, 30).map(x => ({ title: String(x?.titre || ''), narration: String(x?.narration || ''), prompt: String(x?.prompt || '') })) };
+  const item = { id: Date.now().toString(36), day: today(), type, aspect, look, subject, title: String(out.titre || subject).slice(0, 120), univers: String(out.univers || '').slice(0, 4000),
+    scenes: out.scenes.slice(0, count).map(x => ({ title: String(x?.titre || ''), summary: String(x?.resume || ''), narration: String(x?.narration || ''), prompt: '' })) };
   scripts.list.unshift(item); scripts.save(); return item;
+}
+
+const findScript = id => scripts.list.find(x => x.id === id && !x.deleted) || (() => { throw fail('Scénario inconnu.', 404); })();
+
+async function detailScript({ id }) {
+  const item = findScript(id);
+  const todo = item.scenes.map((x, i) => [x, i]).filter(([x]) => !x.prompt).slice(0, 6);
+  if (!todo.length) return item;
+  const out = await askJson(`${DIRECTOR}
+
+Ici tu écris ${todo.length} prompts, un par séquence de 10 secondes. Chaque prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis à chaque fois l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Réponds uniquement en JSON : {"prompts":["",""]}`,
+    `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquences à écrire :\n${todo.map(([x, i]) => `${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})`).join('\n')}`);
+  if (!Array.isArray(out.prompts) || out.prompts.length < todo.length) throw fail('Prompts incomplets, réessayez.', 502);
+  todo.forEach(([x], n) => { x.prompt = String(out.prompts[n] || '').trim().slice(0, 3000); });
+  scripts.save(); return item;
+}
+
+// retouche d'une séquence : texte, image de départ choisie, vidéo créée
+function updateScene({ id, index, prompt, narration, image, videoId, resolution }) {
+  const item = findScript(id), scene = item.scenes[Number(index)];
+  if (!scene) throw fail('Séquence inconnue.', 404);
+  if (typeof prompt === 'string') scene.prompt = prompt.trim().slice(0, 3000);
+  if (typeof narration === 'string') scene.narration = narration.trim().slice(0, 500);
+  if (image === '' || /^\/photos\/[a-z0-9]+\/(original|edition|naturel)\.(jpg|png|webp)$/.test(image || '')) scene.image = image;
+  if (videoId && jobs.some(j => j.id === videoId)) scene.videoId = videoId;
+  if (Object.hasOwn(RATES, resolution || '')) item.resolution = resolution;
+  scripts.save(); return item;
 }
 
 async function speak({ text, voice }) {
@@ -727,6 +753,8 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/image-video') return send(200, await createImage(body));
       if (url.pathname === '/api/generer') return send(200, await generate(body));
       if (url.pathname === '/api/scenario') return send(200, await writeScript(body));
+      if (url.pathname === '/api/scenario/detail') return send(200, await detailScript(body));
+      if (url.pathname === '/api/scenario/sequence') return send(200, updateScene(body));
       if (url.pathname === '/api/voix') return send(200, await speak(body));
       if (url.pathname === '/api/paroles') return send(200, await writeLyrics(body));
       if (url.pathname === '/api/musique') return send(200, newSong(body));
@@ -771,6 +799,7 @@ http.createServer(async (req, res) => {
     const icon = url.pathname.match(/^\/img\/(icon-(?:180|192|512))\.png$/);
     if (icon) return send(200, fs.readFileSync(path.join(__dirname, 'public', 'img', icon[1] + '.png')), 'image/png');
     if (url.pathname === '/studio.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'studio.js')), 'text/javascript; charset=utf-8');
+    if (url.pathname === '/scenario.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'scenario.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/enhance.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'enhance.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/logo.jpg') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'logo.jpg')), 'image/jpeg');
     if (url.pathname === '/') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'index.html')), 'text/html; charset=utf-8');
