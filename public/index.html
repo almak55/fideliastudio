@@ -2,78 +2,342 @@
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FideliA Studio AI</title>
 <style>
-body{font-family:system-ui,sans-serif;max-width:720px;margin:auto;padding:16px;background:#11141a;color:#eef}
-textarea,select,input,button{font:inherit;border-radius:8px;border:1px solid #394054;padding:10px;background:#1b2030;color:#eef}
-textarea{width:100%;box-sizing:border-box}
-button{background:#3457d5;cursor:pointer}button:disabled{opacity:.5}
-.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
-.card{border:1px solid #394054;border-radius:10px;padding:12px;margin:12px 0}
-video{width:100%;border-radius:8px}#msg{color:#ffc857}
+*{box-sizing:border-box}
+body{margin:0;background:#0d1019;color:#f2f3f7;font:14px system-ui,sans-serif;display:flex;min-height:100vh}
+button,input,select,textarea{font:inherit;color:#f2f3f7}
+button{cursor:pointer;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #6b7390;background:linear-gradient(180deg,#3a4258,#1b202d 52%,#2a3042)}
+button:disabled{opacity:.5;cursor:default}
+a{color:#f6d071}
+[hidden]{display:none!important}
+h1{font-size:24px;margin:8px 0 16px}h2{font-size:20px;margin:18px 0 12px}
+.gold{color:#17130a;font-weight:800;border:1px solid #fff0b8;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);box-shadow:inset 0 1px 0 #fff,0 4px 14px rgba(0,0,0,.55)}
+.danger{color:#ffa3a3}
+input:not([type=file]),select,textarea{min-height:44px;background:#0b0d14;border:1px solid #3a4256;border-radius:8px;padding:10px}
+textarea{width:100%;resize:vertical}
+aside{width:245px;flex:none;background:#0b0e16;padding:0 10px 20px}
+aside img{display:block;width:100%;background:#000}
+nav button{display:flex;align-items:center;gap:14px;width:100%;margin:2px 0;border:0;background:none;text-align:left}
+nav button:hover{background:#1a1f2e}
+nav button.on{font-weight:700;background:linear-gradient(90deg,#8a6420,#5a3f14);box-shadow:inset 0 1px 0 rgba(255,233,163,.35)}
+nav hr{border:0;border-top:1px solid #2a3040}
+nav svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav small{margin-left:auto;color:#f6d071;font-size:11px}
+main{flex:1;min-width:0;padding:0 20px 30px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
+#menu{display:none}
+#search{flex:1 1 160px;min-width:0;max-width:520px;border-radius:999px!important}
+#budget{margin-left:auto;border:1px solid #c8922f;border-radius:8px;padding:9px 14px}
+.hero{position:relative;overflow:hidden;border-radius:18px;background:#12101f;min-height:340px;display:flex;align-items:center}
+.hero>img{position:absolute;right:0;top:0;width:68%;height:100%;object-fit:cover}
+.hero>div:first-of-type{position:absolute;inset:0;background:linear-gradient(90deg,#12101f 33%,rgba(18,16,31,.6) 50%,transparent 68%)}
+.hero .text{position:relative;padding:28px 36px;max-width:560px;text-shadow:0 2px 8px #000}
+.hero h1{font-size:clamp(34px,4.6vw,58px);font-style:italic;font-weight:900;line-height:1.05;margin:0 0 12px}
+.hero p{font-size:17px;margin:0 0 14px}
+.hero .gold{border-radius:999px;font-size:16px;min-height:50px;padding:0 34px;text-shadow:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px}
+.grid.wide{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.card{display:block;width:100%;height:auto;padding:0;overflow:hidden;text-align:left;border:1px solid #3a4256;border-radius:12px;background:#141824;transition:transform .2s,box-shadow .2s}
+.card:hover{transform:translateY(-5px);box-shadow:0 14px 28px #000;border-color:#f6d071}
+.card>img,.card>video,.card>.thumb{display:block;width:100%;height:120px;object-fit:cover;background:#05060a;pointer-events:none}
+.card>.thumb{display:flex;align-items:center;justify-content:center;font-weight:800;color:#f6d071}
+.card span{display:block;padding:10px 12px}
+.card b{display:block;margin-bottom:4px}
+.card small{color:#c3c9d8}
+.panel{background:#141926;border:1px solid #3a4256;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;max-width:760px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.msg{color:#ffc857;margin:0;min-height:1em}
+.pager{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:16px}
+dialog{width:min(760px,94vw);max-height:92vh;overflow:auto;background:#141926;color:#f2f3f7;border:1px solid #c8922f;border-radius:14px;padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.75)}
+dialog video,dialog img{width:100%;border-radius:8px}
+audio{width:100%}
+.empty{color:#aab0c0}
+@media(max-width:820px){
+  body{display:block}
+  aside{width:100%;display:none}body.open aside{display:block}
+  aside img{max-width:260px;margin:auto}
+  #menu{display:block}main{padding:0 12px 24px}#budget{margin-left:0}
+  .hero{display:block}.hero>img{position:static;width:100%;height:170px;display:block}.hero>div:first-of-type{display:none}.hero .text{padding:18px}
+}
 </style></head><body>
-<img src="/logo.jpg" alt="FideliA Studio AI" style="width:100%;border-radius:10px">
-<p id="budget"></p>
-<h2>1. Votre demande</h2>
-<textarea id="request" rows="3" placeholder="Génère-moi une vidéo dans laquelle on voit un oiseau venir se poser dans son nid"></textarea>
-<div class="row">
-  <button id="mic" type="button">Dicter</button>
-  <select id="duration"><option value="3">3 s</option><option value="6" selected>6 s</option><option value="10">10 s</option><option value="15">15 s</option></select>
-  <select id="aspect"><option>16:9</option><option>9:16</option></select>
-  <select id="resolution"><option>720p</option><option>480p</option></select>
-  <select id="look" aria-label="Ambiance couleur"><option value="chaud">Chaud cinéma</option><option value="naturel">Naturel</option><option value="aucun">Sans ajout</option></select>
-  <button id="enrich" type="button">Préparer le prompt</button>
-</div>
-<label>Image de départ (facultative) <input type="file" id="image" accept="image/png,image/jpeg,image/webp"></label>
-<h2>2. Vérifiez puis générez</h2>
-<textarea id="prompt" rows="5"></textarea>
-<div class="row"><button id="go" type="button">Générer</button> <span id="price"></span></div>
-<p id="msg"></p>
-<h2>3. Vos séquences</h2>
-<div id="list"></div>
-<h2>Studio Photo</h2>
-<div class="row">
-  <select id="style"><option value="amelioration">Amélioration</option><option value="restauration">Restauration</option><option value="portrait">Portrait professionnel</option></select>
-</div>
-<input id="consigne" placeholder="Consigne en plus (facultatif)" style="width:100%;box-sizing:border-box">
-<p><label>Prendre une photo <input type="file" id="camera" accept="image/*" capture="environment"></label></p>
-<p><label>Ou importer <input type="file" id="import" accept="image/*"></label></p>
-<p id="photoMsg" style="color:#ffc857"></p>
-<div id="photoList"></div>
+<aside>
+  <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
+  <nav id="nav"></nav>
+</aside>
+<main>
+  <header>
+    <button id="menu" type="button">Menu</button>
+    <input id="search" type="search" placeholder="Rechercher un projet, un média..." aria-label="Rechercher">
+    <div id="budget"></div>
+  </header>
+
+  <section data-view="accueil">
+    <div class="hero">
+      <img src="/img/hero.jpg" alt=""><div></div>
+      <div class="text">
+        <div style="font-size:26px;font-weight:700">Bienvenue sur</div>
+        <h1><span style="color:#f6c760">FideliA</span> Studio <span style="color:#e5202a">AI</span></h1>
+        <p>Votre studio de production audiovisuelle propulsé par l'intelligence artificielle.</p>
+        <button class="gold" type="button" data-go="nouveau">+ Créer un nouveau projet</button>
+      </div>
+    </div>
+    <h2>Choisissez votre mode de création</h2>
+    <div class="grid modes"></div>
+    <div class="row" style="justify-content:space-between"><h2>Mes projets récents</h2><button type="button" data-go="projets">Voir tous mes projets</button></div>
+    <div class="grid wide" id="recent"></div>
+  </section>
+
+  <section data-view="nouveau" hidden><h1>Nouveau projet</h1><div class="grid modes"></div></section>
+
+  <section data-view="projets" hidden>
+    <h1>Mes projets</h1>
+    <h2>Scénarios</h2><div class="grid wide" id="scripts"></div>
+    <h2>Séquences vidéo</h2><div class="grid wide" id="videos"></div>
+  </section>
+
+  <section data-view="modeles" hidden><h1>Modèles &amp; Styles</h1><p>Choisissez un style : il sera ajouté à vos prochaines vidéos.</p><div class="grid wide" id="styles"></div></section>
+
+  <section data-view="scenario" hidden>
+    <h1>Scénario IA</h1>
+    <div class="panel">
+      <textarea id="subject" rows="4" placeholder="De quoi parle votre projet ?" aria-label="Sujet"></textarea>
+      <div class="row">
+        <select id="type" aria-label="Type"><option value="documentaire">Documentaire</option><option value="film">Film</option><option value="serie">Série</option><option value="reportage">Reportage</option><option value="scenario">Scénario libre</option></select>
+        <select id="scenes" aria-label="Nombre de scènes"><option value="3">3 scènes (30 s)</option><option value="6" selected>6 scènes (1 min)</option><option value="12">12 scènes (2 min)</option><option value="18">18 scènes (3 min)</option><option value="30">30 scènes (5 min)</option></select>
+        <button class="gold" type="button" id="write">Écrire le scénario</button>
+      </div>
+      <p class="msg" id="scriptMsg"></p>
+    </div>
+  </section>
+
+  <section data-view="video" hidden>
+    <h1>Générateur vidéo IA</h1>
+    <div class="panel">
+      <textarea id="request" rows="3" placeholder="Décrivez la scène : un oiseau vient se poser dans son nid" aria-label="Votre demande"></textarea>
+      <div class="row">
+        <button id="mic" type="button">Dicter</button>
+        <select id="duration" aria-label="Durée"><option value="3">3 s</option><option value="6" selected>6 s</option><option value="10">10 s</option><option value="15">15 s</option></select>
+        <select id="aspect" aria-label="Format"><option>16:9</option><option>9:16</option></select>
+        <select id="resolution" aria-label="Qualité"><option>720p</option><option>480p</option></select>
+        <select id="look" aria-label="Style"></select>
+        <button id="enrich" type="button">Préparer le prompt</button>
+      </div>
+      <label>Image de départ (facultative) <input type="file" id="image" accept="image/png,image/jpeg,image/webp"></label>
+      <textarea id="prompt" rows="5" placeholder="Le prompt préparé apparaît ici, vous pouvez le modifier." aria-label="Prompt"></textarea>
+      <div class="row"><button class="gold" id="go" type="button">Générer</button><span id="price"></span></div>
+      <p class="msg" id="msg"></p>
+    </div>
+  </section>
+
+  <section data-view="photo" hidden>
+    <h1>Studio Photo</h1>
+    <div class="panel">
+      <div class="row"><select id="style" aria-label="Retouche"><option value="amelioration">Amélioration</option><option value="restauration">Restauration</option><option value="portrait">Portrait professionnel</option></select></div>
+      <input id="consigne" placeholder="Consigne en plus (facultatif)" aria-label="Consigne">
+      <label>Prendre une photo <input type="file" id="camera" accept="image/*" capture="environment"></label>
+      <label>Ou importer <input type="file" id="import" accept="image/*"></label>
+      <p class="msg" id="photoMsg"></p>
+    </div>
+    <h2>Mes photos</h2><div class="grid wide" id="photos"></div>
+  </section>
+
+  <section data-view="voix" hidden>
+    <h1>Voix &amp; Narration</h1>
+    <div class="panel">
+      <textarea id="voiceText" rows="7" maxlength="15000" placeholder="Collez la narration complète : la même voix lira tout le texte." aria-label="Narration"></textarea>
+      <div class="row">
+        <select id="voice" aria-label="Voix"><option value="leo">Leo</option><option value="rex">Rex</option><option value="sal">Sal</option><option value="ara">Ara</option><option value="eve">Eve</option></select>
+        <button class="gold" type="button" id="speak">Créer la voix</button><span id="voicePrice"></span>
+      </div>
+      <p class="msg" id="voiceMsg"></p>
+    </div>
+    <h2>Mes narrations</h2><div class="grid wide" id="voices"></div>
+  </section>
+
+  <section data-view="bibli" hidden><h1>Bibliothèque média</h1><div class="grid wide" id="library"></div></section>
+  <section data-view="exports" hidden><h1>Exports</h1><div class="panel" id="exports"></div></section>
+  <section data-view="musique" hidden><h1>Musique &amp; Sons</h1><p class="panel">Bientôt disponible.</p></section>
+  <section data-view="montage" hidden><h1>Montage intelligent</h1><p class="panel">Bientôt disponible : assembler vos scènes et la narration en un seul film.</p></section>
+  <section data-view="abonnement" hidden><h1>Abonnement</h1><p class="panel">Bientôt disponible.</p></section>
+</main>
+<dialog id="detail"></dialog>
 <script>
 const $ = id => document.getElementById(id);
-let state, image = null, busy = false;
+let state, view = 'accueil', image = null, busy = false;
+const pages = {};
 async function api(url, body) {
   const r = await fetch(url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error);
   return data;
 }
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children.filter(Boolean)); return e;
+}
+const button = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
+const link = (href, name) => el('a', { href, download: name, textContent: 'Télécharger' });
+const short = (t, n = 60) => t.length > n ? t.slice(0, n) + '…' : t;
+
+const MENU = [['accueil', 'Accueil', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['nouveau', 'Nouveau projet', 'M12 5v14M5 12h14'], null,
+  ['projets', 'Mes projets', 'M3 6h6l2 3h10v11H3z'], ['modeles', 'Modèles & Styles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
+  ['scenario', 'Scénario IA', 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4'], ['video', 'Générateur vidéo IA', 'M3 5h18v14H3zM10 9l5 3-5 3z'],
+  ['photo', 'Studio Photo', 'M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
+  ['voix', 'Voix & Narration', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3'],
+  ['musique', 'Musique & Sons', 'M9 18V5l11-2v13M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM20 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z', 1],
+  ['montage', 'Montage intelligent', 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6', 1],
+  ['bibli', 'Bibliothèque média', 'M3 5h18v14H3zM3 17l6-6 5 5 3-3 4 4'], ['exports', 'Exports', 'M12 4v11M7 11l5 5 5-5M4 20h16'], null,
+  ['abonnement', 'Abonnement', 'M6 4h12l4 6-10 11L2 10zM2 10h20', 1]];
+for (const m of MENU) {
+  if (!m) { $('nav').append(el('hr')); continue; }
+  const b = el('button', { type: 'button', onclick: () => go(m[0]) });
+  b.dataset.nav = m[0];
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${m[2]}"/></svg><span></span>${m[3] ? '<small>Bientôt</small>' : ''}`; // contenu fixe du menu
+  b.querySelector('span').textContent = m[1];
+  $('nav').append(b);
+}
+
+const MODES = [['doc', 'Documentaire IA', 'Réalisez des documentaires percutants et réalistes.', 'documentaire'], ['film', 'Film IA', 'Créez des courts et longs métrages de qualité cinéma.', 'film'],
+  ['serie', 'Série IA', 'Produisez vos séries et mini-séries.', 'serie'], ['reportage', 'Reportage IA', 'Générez des reportages d\'actualité et des enquêtes.', 'reportage'],
+  ['video', 'Vidéo IA (Prompt)', 'Transformez vos idées en vidéos en quelques clics.', null], ['scenario', 'Scénario IA', 'Écrivez des scénarios professionnels avec l\'IA.', 'scenario']];
+for (const box of document.querySelectorAll('.modes')) for (const [img, title, text, type] of MODES)
+  box.append(el('button', { type: 'button', className: 'card', onclick: () => { if (type) { $('type').value = type; go('scenario'); } else go('video'); } },
+    el('img', { src: `/img/${img}.jpg`, alt: '' }), el('span', {}, el('b', { textContent: title }), el('small', { textContent: text }))));
+
+const STYLES = [['chaud', 'Chaud cinéma', 'Lumière dorée, contraste, couleurs riches'], ['naturel', 'Naturel', 'Couleurs fidèles'], ['documentaire', 'Documentaire', 'Lumière naturelle, caméra stable'],
+  ['reportage', 'Reportage', 'Terrain, caméra à l\'épaule'], ['noir', 'Film noir', 'Noir et blanc contrasté'], ['archive', 'Archive', 'Grain et couleurs passées'], ['aucun', 'Sans ajout', 'Votre prompt tel quel']];
+for (const [id, name, text] of STYLES) {
+  $('look').append(el('option', { value: id, textContent: name }));
+  $('styles').append(el('button', { type: 'button', className: 'card', onclick: () => { $('look').value = id; go('video'); } }, el('span', {}, el('b', { textContent: name }), el('small', { textContent: text }))));
+}
+
+function go(name) {
+  view = name;
+  for (const s of document.querySelectorAll('[data-view]')) s.hidden = s.dataset.view !== name;
+  for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.nav === name);
+  document.body.classList.remove('open'); scrollTo(0, 0); render();
+}
+for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
+$('menu').onclick = () => document.body.classList.toggle('open');
+$('search').oninput = () => { for (const k in pages) pages[k] = 0; if ($('search').value && !['projets', 'bibli'].includes(view)) go('projets'); else render(); };
+
+function open(title, ...content) {
+  const d = $('detail');
+  d.replaceChildren(el('div', { className: 'row' }, el('h2', { textContent: title, style: 'flex:1;margin:0' }), button('Fermer', () => d.close())), ...content);
+  d.showModal();
+}
+$('detail').onclose = () => $('detail').replaceChildren(); // arrête la lecture
+async function remove(url, id, what) {
+  if (!confirm(`Supprimer définitivement ${what} ?`)) return;
+  try { await api(url, { id }); $('detail').close(); await load(); } catch (e) { alert(e.message); }
+}
+
+// chaque média : titre, sous-titre, vignette et fiche détaillée
+const videoItem = j => ({
+  id: j.id, title: short(j.prompt), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
+  thumb: () => j.file ? el('video', { src: `/videos/${j.file}#t=0.5`, preload: 'metadata', muted: true, playsInline: true }) : el('span', { className: 'thumb', textContent: j.status }),
+  show() { open('Séquence vidéo', j.file && el('video', { src: `/videos/${j.file}`, controls: true, playsInline: true }), el('p', { textContent: j.prompt }), j.error && el('p', { className: 'msg', textContent: j.error }),
+    el('div', { className: 'row' }, j.file && link(`/videos/${j.file}`, j.file),
+      button('Reprendre ce prompt', () => { $('prompt').value = j.prompt; $('detail').close(); go('video'); }),
+      button('Supprimer', () => remove('/api/sequence/supprimer', j.id, 'cette séquence'), 'danger'))); },
+});
+const photoItem = p => {
+  const names = { original: 'Original', fidele: 'Proposition fidèle', studio: 'Proposition studio' };
+  const files = [p.original, ...p.files.map(f => f.file)];
+  return {
+    id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: p.style, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
+    thumb: () => el('img', { src: `/photos/${p.id}/${files.at(-1)}`, alt: '', loading: 'lazy' }),
+    show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }),
+      ...files.flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}`, alt: names[f.split('.')[0]] }), link(`/photos/${p.id}/${f}`, `${p.id}-${f}`)]),
+      el('div', { className: 'row' }, button('Supprimer', () => remove('/api/photo/supprimer', p.id, 'cette photo et ses propositions'), 'danger'))); },
+  };
+};
+const voiceItem = v => ({
+  id: v.id, title: short(v.text), text: `Voix ${v.voice} · ${v.cost.toFixed(3)} $`, search: v.text, file: v.file && `/voix/${v.file}`, name: v.file,
+  thumb: () => el('span', { className: 'thumb', textContent: 'Narration' }),
+  show() { open('Narration', v.file && el('audio', { src: `/voix/${v.file}`, controls: true }), el('p', { textContent: v.text }),
+    el('div', { className: 'row' }, v.file && link(`/voix/${v.file}`, v.file), button('Supprimer', () => remove('/api/voix/supprimer', v.id, 'cette narration'), 'danger'))); },
+});
+const scriptItem = s => ({
+  id: s.id, title: s.title, text: `${s.type} · ${s.scenes.length} scènes`, search: s.title + ' ' + s.scenes.map(x => x.narration).join(' '),
+  thumb: () => el('img', { src: `/img/${s.type === 'documentaire' ? 'doc' : s.type}.jpg`, alt: '' }),
+  show() { open(s.title,
+    el('div', { className: 'row' }, button('Narration complète en voix', () => { $('voiceText').value = s.scenes.map(x => x.narration).join('\n\n'); $('detail').close(); go('voix'); }, 'gold')),
+    ...s.scenes.map((x, i) => el('div', { className: 'panel', style: 'margin-top:10px' }, el('b', { textContent: `${i + 1}. ${x.title}` }), el('div', { textContent: x.narration }), el('small', { textContent: x.prompt }),
+      el('div', { className: 'row' }, button('Créer la vidéo de cette scène', () => { $('prompt').value = x.prompt; $('duration').value = '10'; $('detail').close(); go('video'); })))),
+    el('div', { className: 'row' }, button('Supprimer le scénario', () => remove('/api/scenario/supprimer', s.id, 'ce scénario'), 'danger'))); },
+});
+
+// galerie paginée : l'écran reste net quel que soit le nombre d'éléments
+function gallery(id, items, size = 8) {
+  const q = $('search').value.trim().toLowerCase();
+  const found = items.filter(i => !q || i.search.toLowerCase().includes(q));
+  const last = Math.max(0, Math.ceil(found.length / size) - 1);
+  const page = pages[id] = Math.min(pages[id] || 0, last);
+  const box = $(id);
+  box.replaceChildren(...found.slice(page * size, (page + 1) * size).map(i =>
+    el('button', { type: 'button', className: 'card', onclick: () => i.show() }, i.thumb(), el('span', {}, el('b', { textContent: i.title }), el('small', { textContent: i.text })))));
+  if (!found.length) box.append(el('p', { className: 'empty', textContent: q ? 'Aucun résultat.' : 'Rien pour le moment.' }));
+  if (last) {
+    const prev = button('Précédent', () => { pages[id]--; render(); }), next = button('Suivant', () => { pages[id]++; render(); });
+    prev.disabled = !page; next.disabled = page === last;
+    box.append(el('div', { className: 'pager', style: 'grid-column:1/-1' }, prev, el('span', { textContent: `Page ${page + 1} sur ${last + 1}` }), next));
+  }
+}
+
 function price() {
   if (!state) return 0;
   return Math.round((Number($('duration').value) * state.rates[$('resolution').value] + (image ? state.imageFee : 0)) * 100) / 100;
 }
-function el(tag, text) { const e = document.createElement(tag); if (text) e.textContent = text; return e; }
-const names = { original: 'Original', fidele: 'Proposition fidèle', studio: 'Proposition studio' };
-function renderPhotos() {
-  $('photoList').replaceChildren(...state.photos.map(p => {
-    const c = el('div'); c.className = 'card';
-    c.append(el('div', `${p.status} · ${p.cost.toFixed(2)} $`));
-    if (p.error) c.append(el('p', p.error));
-    for (const file of [p.original, ...p.files.map(f => f.file)]) {
-      const img = el('img'); img.src = `/photos/${p.id}/${file}`; img.style.width = '100%';
-      const a = el('a', 'Télécharger'); a.href = img.src; a.download = `${p.id}-${file}`; a.style.color = '#9cf';
-      c.append(el('p', names[file.split('.')[0]]), img, a);
-    }
-    const del = el('button', 'Supprimer');
-    del.onclick = async () => { if (confirm('Supprimer définitivement cette photo et ses propositions ?')) { await api('/api/photo/supprimer', { id: p.id }); await load(); } };
-    c.append(el('br'), del);
-    return c;
-  }));
+const voicePrice = () => $('voiceText').value.trim().length * (state?.voiceRate || 0);
+function render() {
+  if (!state) return;
+  $('budget').textContent = `Budget du jour : ${state.spent.toFixed(2)} $ / ${state.cap} $` + (state.simulation ? ' · simulation' : '');
+  $('price').textContent = `Coût estimé : ${price().toFixed(2)} $`;
+  $('voicePrice').textContent = `Coût estimé : ${voicePrice().toFixed(3)} $`;
+  const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem);
+  if (view === 'accueil') gallery('recent', [...videos, ...scripts].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4), 4);
+  if (view === 'projets') { gallery('scripts', scripts); gallery('videos', videos); }
+  if (view === 'photo') gallery('photos', photos);
+  if (view === 'voix') gallery('voices', voices);
+  if (view === 'bibli') gallery('library', [...videos.filter(v => v.file), ...photos, ...voices].sort((a, b) => b.id.localeCompare(a.id)), 12);
+  if (view === 'exports') {
+    const rows = [...videos, ...voices].filter(i => i.file).map(i => [i.file, i.name, i.title]).concat(photos.flatMap(p => p.files.map(([href, name]) => [href, name, p.title])));
+    $('exports').replaceChildren(...rows.map(([href, name, title]) => el('div', { className: 'row' }, el('span', { textContent: `${name} · ${title}`, style: 'flex:1' }), link(href, name))));
+    if (!rows.length) $('exports').textContent = 'Aucun fichier à exporter pour le moment.';
+  }
 }
+async function load() { state = await api('/api/etat'); render(); }
+async function run(btn, msg, fn) {
+  btn.disabled = true; $(msg).textContent = 'Patientez…';
+  try { $(msg).textContent = (await fn()) || ''; } catch (e) { $(msg).textContent = e.message; }
+  btn.disabled = false;
+}
+$('enrich').onclick = () => run($('enrich'), 'msg', async () => {
+  const d = await api('/api/enrichir', { request: $('request').value, duration: $('duration').value });
+  $('prompt').value = d.prompt; return d.note;
+});
+$('go').onclick = () => run($('go'), 'msg', async () => {
+  if (!confirm(`Générer cette séquence pour environ ${price().toFixed(2)} $ ?`)) return '';
+  await api('/api/generer', { prompt: $('prompt').value || $('request').value, duration: $('duration').value,
+    resolution: $('resolution').value, aspect: $('aspect').value, look: $('look').value, image });
+  await load(); return 'Demande envoyée. La vidéo apparaîtra dans « Mes projets ».';
+});
+$('write').onclick = () => run($('write'), 'scriptMsg', async () => {
+  const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: $('scenes').value });
+  await load(); scriptItem(s).show(); return 'Scénario enregistré dans « Mes projets ».';
+});
+$('speak').onclick = () => run($('speak'), 'voiceMsg', async () => {
+  if (!confirm(`Créer cette narration pour environ ${voicePrice().toFixed(3)} $ ?`)) return '';
+  await api('/api/voix', { text: $('voiceText').value, voice: $('voice').value });
+  await load(); return 'Narration prête.';
+});
+$('voiceText').oninput = () => render();
 // réduit à 2560 px et retire les métadonnées (dont la position GPS)
 async function shrink(file) {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
-  const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  const cv = el('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
   cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
   return cv.toDataURL('image/jpeg', 0.92);
 }
@@ -89,41 +353,7 @@ for (const id of ['camera', 'import']) $(id).onchange = async () => {
   } catch (e) { $('photoMsg').textContent = e.message || 'Photo illisible.'; }
   $(id).value = '';
 };
-function render() {
-  renderPhotos();
-  $('budget').textContent = `Dépensé aujourd'hui (estimé) : ${state.spent.toFixed(2)} $ sur ${state.cap} $` + (state.simulation ? ' · MODE SIMULATION (aucune vidéo, aucun frais)' : '');
-  $('price').textContent = `Coût estimé : ${price().toFixed(2)} $`;
-  $('list').replaceChildren(...state.jobs.map(j => {
-    const c = el('div'); c.className = 'card';
-    c.append(el('div', `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`), el('p', j.prompt));
-    if (j.error) c.append(el('p', j.error));
-    if (j.file) {
-      const v = el('video'); v.controls = true; v.src = `/videos/${j.file}`;
-      const a = el('a', 'Télécharger'); a.href = v.src; a.download = j.file; a.style.color = '#9cf';
-      c.append(v, a);
-    }
-    const b = el('button', 'Reprendre ce prompt'); b.onclick = () => { $('prompt').value = j.prompt; scrollTo(0, 0); };
-    c.append(el('br'), b);
-    return c;
-  }));
-}
-async function load() { state = await api('/api/etat'); render(); }
-async function run(button, fn) {
-  button.disabled = true; $('msg').textContent = 'Patientez…';
-  try { $('msg').textContent = (await fn()) || ''; } catch (e) { $('msg').textContent = e.message; }
-  button.disabled = false;
-}
-$('enrich').onclick = () => run($('enrich'), async () => {
-  const d = await api('/api/enrichir', { request: $('request').value, duration: $('duration').value });
-  $('prompt').value = d.prompt; return d.note;
-});
-$('go').onclick = () => run($('go'), async () => {
-  if (!confirm(`Générer cette séquence pour environ ${price().toFixed(2)} $ ?`)) return '';
-  await api('/api/generer', { prompt: $('prompt').value || $('request').value, duration: $('duration').value,
-    resolution: $('resolution').value, aspect: $('aspect').value, look: $('look').value, image });
-  await load(); return 'Demande envoyée.';
-});
-for (const id of ['duration', 'resolution']) $(id).onchange = () => state && render();
+for (const id of ['duration', 'resolution']) $(id).onchange = render;
 $('image').onchange = () => {
   const f = $('image').files[0]; image = null;
   if (!f) return render();
@@ -141,14 +371,15 @@ else $('mic').onclick = () => {
 };
 setInterval(async () => {
   if (busy || !state) return;
-  if (state.photos.some(p => p.status === 'en cours')) await load();
-  const pending = state.jobs.filter(j => j.status === 'en cours' && j.requestId);
-  if (!pending.length) return;
   busy = true;
-  let changed = false;
-  for (const j of pending) try { changed = (await api('/api/sequence/' + j.id)).status !== 'en cours' || changed; } catch (e) { $('msg').textContent = e.message; }
-  if (changed) await load();
+  try {
+    let changed = false;
+    if (state.photos.some(p => p.status === 'en cours')) changed = (await api('/api/etat')).photos.some(p => state.photos.find(x => x.id === p.id)?.status !== p.status);
+    for (const j of state.jobs.filter(j => j.status === 'en cours' && j.requestId)) changed = (await api('/api/sequence/' + j.id)).status !== 'en cours' || changed;
+    if (changed) await load();
+  } catch (e) { $('msg').textContent = e.message; }
   busy = false;
 }, 5000);
-load();
+go('accueil');
+load().catch(e => { $('budget').textContent = e.message; });
 </script></body></html>

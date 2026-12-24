@@ -1,4 +1,4 @@
-// FideliA Studio AI : séquence express et studio photo (Node 20+, aucune dépendance)
+// FideliA Studio AI : vidéos, scénarios, voix et studio photo (Node 20+, aucune dépendance)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -105,16 +105,16 @@ function deletePhoto({ id }) {
 let jobs = fs.existsSync(HISTORY) ? JSON.parse(fs.readFileSync(HISTORY, 'utf8')) : [];
 const save = () => fs.writeFileSync(HISTORY, JSON.stringify(jobs, null, 2));
 const today = () => new Date().toLocaleDateString('fr-CA');
-const spentToday = () => [...jobs, ...photos].filter(j => j.day === today()).reduce((s, j) => s + j.cost, 0);
+const spentToday = () => [...jobs, ...photos, ...voices].filter(j => j.day === today()).reduce((s, j) => s + j.cost, 0);
 const cost = (duration, resolution, hasImage) =>
   Math.round((duration * RATES[resolution] + (hasImage ? IMAGE_FEE : 0)) * 100) / 100;
 
-async function xai(route, body) {
+async function xai(route, body, timeout = 60000) {
   const r = await fetch(BASE + route, {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(timeout),
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`API xAI ${r.status} : ${text.slice(0, 300)}`);
@@ -140,8 +140,80 @@ async function enrich({ request, duration }) {
 const LOOKS = {
   chaud: "Lumière chaude de fin d'après-midi, reflets dorés, image claire et lumineuse, ombres détaillées, contraste marqué, couleurs riches et saturées, rendu cinéma naturel.",
   naturel: 'Image claire et nette, couleurs fidèles, contraste équilibré.',
+  documentaire: 'Style documentaire réaliste, lumière naturelle, caméra stable, détails fins.',
+  reportage: 'Style reportage de terrain, caméra à l’épaule, lumière du jour, rendu authentique.',
+  noir: 'Style film noir, noir et blanc très contrasté, ombres profondes.',
+  archive: 'Aspect film d’archive, grain visible, couleurs passées.',
   aucun: '',
 };
+
+// scénarios (Grok texte) et voix de narration (Grok TTS)
+function store(dir) {
+  const folder = path.join(DATA, dir); fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, 'historique.json');
+  const list = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+  return { folder, list, save: () => fs.writeFileSync(file, JSON.stringify(list, null, 2)) };
+}
+const scripts = store('scenarios');
+const voiceStore = store('voix');
+const voices = voiceStore.list;
+const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo'];
+const VOICE_RATE = 0.000015; // $ par caractère (15 $ par million)
+const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée' };
+
+async function writeScript({ subject, type, scenes }) {
+  subject = String(subject || '').trim().slice(0, 3000);
+  const count = Number(scenes);
+  if (!subject) throw fail('Indiquez le sujet.');
+  if (!Object.hasOwn(TYPES, type)) throw fail('Type inconnu.');
+  if (!Number.isInteger(count) || count < 2 || count > 30) throw fail('Nombre de scènes : 2 à 30.');
+  if (!KEY) throw fail('Clé Grok absente : scénario impossible.');
+  const data = await xai('/chat/completions', {
+    model: TEXT_MODEL,
+    messages: [
+      { role: 'system', content: `Tu écris le scénario de ${TYPES[type]} en ${count} scènes de 10 secondes. Pour chaque scène : un titre court, la narration en français (25 mots au plus, dite par un seul narrateur) et un prompt vidéo en français (sujet, décor, lumière, mouvement de caméra, sans dialogue). N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","scenes":[{"titre":"","narration":"","prompt":""}]}` },
+      { role: 'user', content: subject },
+    ],
+  }, 240000);
+  let out;
+  try { const t = data.choices[0].message.content; out = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); }
+  catch { throw fail('Réponse de Grok illisible, réessayez.', 502); }
+  if (!Array.isArray(out.scenes) || !out.scenes.length) throw fail('Scénario vide, réessayez.', 502);
+  const item = { id: Date.now().toString(36), day: today(), type, title: String(out.titre || subject).slice(0, 120),
+    scenes: out.scenes.slice(0, 30).map(x => ({ title: String(x?.titre || ''), narration: String(x?.narration || ''), prompt: String(x?.prompt || '') })) };
+  scripts.list.unshift(item); scripts.save(); return item;
+}
+
+async function speak({ text, voice }) {
+  text = String(text || '').trim();
+  if (!text) throw fail('Texte vide.');
+  if (text.length > 15000) throw fail('15 000 caractères maximum.');
+  if (!VOICES.includes(voice)) throw fail('Voix inconnue.');
+  if (!KEY) throw fail('Clé Grok absente : voix impossible.');
+  const price = Math.round(text.length * VOICE_RATE * 10000) / 10000;
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
+  const item = { id: Date.now().toString(36), day: today(), text, voice, cost: price };
+  voices.unshift(item); voiceStore.save(); // réservé avant l'appel pour que le plafond tienne
+  try {
+    const r = await fetch(BASE + '/tts', { method: 'POST', headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice_id: voice, language: 'fr' }), signal: AbortSignal.timeout(180000) });
+    if (!r.ok) { if (r.status < 500) item.cost = 0; throw new Error(`API xAI ${r.status} : ${(await r.text()).slice(0, 300)}`); }
+    const bytes = Buffer.from(await r.arrayBuffer());
+    item.file = `voix-${item.id}.mp3`;
+    fs.writeFileSync(path.join(voiceStore.folder, item.file), bytes);
+  } catch (e) { item.deleted = true; voiceStore.save(); throw fail(e.message, 502); }
+  voiceStore.save(); return item;
+}
+
+function remove(kind, { id }) {
+  const [list, persist, folder] = kind === 'voix' ? [voices, voiceStore.save, voiceStore.folder]
+    : kind === 'scenario' ? [scripts.list, scripts.save, scripts.folder] : [jobs, () => save(), VIDEOS];
+  const item = list.find(x => x.id === id && !x.deleted);
+  if (!item) throw fail('Élément inconnu.', 404);
+  if (item.file) fs.rmSync(path.join(folder, item.file), { force: true });
+  item.deleted = true; delete item.file; persist(); // le coût reste compté
+  return { ok: true };
+}
 
 async function generate({ prompt, duration, resolution, aspect, image, look = 'chaud' }) {
   duration = Number(duration);
@@ -175,13 +247,15 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
 async function refresh(id) {
   const job = jobs.find(j => j.id === id);
   if (!job) throw fail('Séquence inconnue.', 404);
-  if (job.status !== 'en cours' || !job.requestId) return job;
+  if (job.deleted || job.status !== 'en cours' || !job.requestId) return job;
   const data = await xai(`/videos/${encodeURIComponent(job.requestId)}`);
   if (data.status === 'done' && data.video?.url) {
     const r = await fetch(data.video.url, { signal: AbortSignal.timeout(180000) });
     if (!r.ok) throw fail(`Téléchargement impossible (${r.status}).`, 502);
+    const bytes = Buffer.from(await r.arrayBuffer());
+    if (job.deleted) return job; // supprimée pendant le téléchargement
     job.file = `sequence-${job.id}.mp4`; // les liens xAI sont temporaires : on garde le fichier
-    fs.writeFileSync(path.join(VIDEOS, job.file), Buffer.from(await r.arrayBuffer()));
+    fs.writeFileSync(path.join(VIDEOS, job.file), bytes);
     job.status = 'prêt';
   } else if (['failed', 'expired'].includes(data.status)) {
     job.status = 'échec'; job.error = data.error?.message || data.status;
@@ -216,7 +290,7 @@ function authorized(req, res) {
 }
 
 // envoi avec reprise partielle, nécessaire à la lecture vidéo sur iPhone
-function sendVideo(req, res, file) {
+function sendVideo(req, res, file, type = 'video/mp4') {
   const size = fs.statSync(file).size;
   const m = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
   let start = 0, end = size - 1;
@@ -225,7 +299,7 @@ function sendVideo(req, res, file) {
     else start = Math.max(0, size - Number(m[2]));
     if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
   }
-  res.writeHead(m ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
+  res.writeHead(m ? 206 : 200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
     ...(m && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
   fs.createReadStream(file, { start, end }).pipe(res);
 }
@@ -245,14 +319,28 @@ http.createServer(async (req, res) => {
       const body = await readJson(req);
       if (url.pathname === '/api/enrichir') return send(200, await enrich(body));
       if (url.pathname === '/api/generer') return send(200, await generate(body));
+      if (url.pathname === '/api/scenario') return send(200, await writeScript(body));
+      if (url.pathname === '/api/voix') return send(200, await speak(body));
+      const del = url.pathname.match(/^\/api\/(sequence|voix|scenario)\/supprimer$/);
+      if (del) return send(200, remove(del[1], body));
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs, photoSimulation: !GEMINI_KEY, photoPrice: 2 * PHOTO_RATE, photos: photos.filter(p => !p.deleted) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, photoSimulation: !GEMINI_KEY, photoPrice: 2 * PHOTO_RATE, photos: photos.filter(p => !p.deleted) });
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));
       if (fs.existsSync(file)) return sendVideo(req, res, file);
+    }
+    const audio = url.pathname.match(/^\/voix\/(voix-[a-z0-9]+\.mp3)$/);
+    if (audio) {
+      const file = path.join(voiceStore.folder, audio[1]);
+      if (fs.existsSync(file)) return sendVideo(req, res, file, 'audio/mpeg');
+    }
+    const asset = url.pathname.match(/^\/img\/([a-z0-9]+)\.jpg$/);
+    if (asset) {
+      const file = path.join(__dirname, 'public', 'img', asset[1] + '.jpg');
+      if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
     }
     const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|fidele|studio)\.(jpg|png|webp)$/);
     if (photo) {

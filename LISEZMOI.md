@@ -29,3 +29,7 @@ Sans clé, l'application tourne en **mode simulation** : aucune vidéo, aucun fr
 2. Saisissez `APP_PASSWORD` (long et unique) puis, si vous les avez, `XAI_API_KEY` et `GEMINI_API_KEY`.
 3. Vérifiez le prix de l'offre et du disque avant de valider.
 4. Ouvrez l'adresse https fournie. Identifiant libre, mot de passe : `APP_PASSWORD`.
+
+## Nouvelle interface
+
+Menu latéral, scénario IA (Grok), voix de narration (Grok TTS, 15 $ par million de caractères), galeries paginées et suppression des médias. Musique, montage et abonnement : à venir.
