@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FideliA Studio AI</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:720px;margin:auto;padding:16px;background:#11141a;color:#eef}
+textarea,select,input,button{font:inherit;border-radius:8px;border:1px solid #394054;padding:10px;background:#1b2030;color:#eef}
+textarea{width:100%;box-sizing:border-box}
+button{background:#3457d5;cursor:pointer}button:disabled{opacity:.5}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.card{border:1px solid #394054;border-radius:10px;padding:12px;margin:12px 0}
+video{width:100%;border-radius:8px}#msg{color:#ffc857}
+</style></head><body>
+<img src="/logo.jpg" alt="FideliA Studio AI" style="width:100%;border-radius:10px">
+<p id="budget"></p>
+<h2>1. Votre demande</h2>
+<textarea id="request" rows="3" placeholder="Génère-moi une vidéo dans laquelle on voit un oiseau venir se poser dans son nid"></textarea>
+<div class="row">
+  <button id="mic" type="button">Dicter</button>
+  <select id="duration"><option value="3">3 s</option><option value="6" selected>6 s</option><option value="10">10 s</option><option value="15">15 s</option></select>
+  <select id="aspect"><option>16:9</option><option>9:16</option></select>
+  <select id="resolution"><option>720p</option><option>480p</option></select>
+  <button id="enrich" type="button">Préparer le prompt</button>
+</div>
+<label>Image de départ (facultative) <input type="file" id="image" accept="image/png,image/jpeg,image/webp"></label>
+<h2>2. Vérifiez puis générez</h2>
+<textarea id="prompt" rows="5"></textarea>
+<div class="row"><button id="go" type="button">Générer</button> <span id="price"></span></div>
+<p id="msg"></p>
+<h2>3. Vos séquences</h2>
+<div id="list"></div>
+<h2>Studio Photo</h2>
+<div class="row">
+  <select id="style"><option value="amelioration">Amélioration</option><option value="restauration">Restauration</option><option value="portrait">Portrait professionnel</option></select>
+</div>
+<input id="consigne" placeholder="Consigne en plus (facultatif)" style="width:100%;box-sizing:border-box">
+<p><label>Prendre une photo <input type="file" id="camera" accept="image/*" capture="environment"></label></p>
+<p><label>Ou importer <input type="file" id="import" accept="image/*"></label></p>
+<p id="photoMsg" style="color:#ffc857"></p>
+<div id="photoList"></div>
+<script>
+const $ = id => document.getElementById(id);
+let state, image = null, busy = false;
+async function api(url, body) {
+  const r = await fetch(url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+function price() {
+  if (!state) return 0;
+  return Math.round((Number($('duration').value) * state.rates[$('resolution').value] + (image ? state.imageFee : 0)) * 100) / 100;
+}
+function el(tag, text) { const e = document.createElement(tag); if (text) e.textContent = text; return e; }
+const names = { original: 'Original', fidele: 'Proposition fidèle', studio: 'Proposition studio' };
+function renderPhotos() {
+  $('photoList').replaceChildren(...state.photos.map(p => {
+    const c = el('div'); c.className = 'card';
+    c.append(el('div', `${p.status} · ${p.cost.toFixed(2)} $`));
+    if (p.error) c.append(el('p', p.error));
+    for (const file of [p.original, ...p.files.map(f => f.file)]) {
+      const img = el('img'); img.src = `/photos/${p.id}/${file}`; img.style.width = '100%';
+      const a = el('a', 'Télécharger'); a.href = img.src; a.download = `${p.id}-${file}`; a.style.color = '#9cf';
+      c.append(el('p', names[file.split('.')[0]]), img, a);
+    }
+    const del = el('button', 'Supprimer');
+    del.onclick = async () => { if (confirm('Supprimer définitivement cette photo et ses propositions ?')) { await api('/api/photo/supprimer', { id: p.id }); await load(); } };
+    c.append(el('br'), del);
+    return c;
+  }));
+}
+// réduit à 2560 px et retire les métadonnées (dont la position GPS)
+async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', 0.92);
+}
+for (const id of ['camera', 'import']) $(id).onchange = async () => {
+  const f = $(id).files[0]; if (!f || !state) return;
+  try {
+    const photo = await shrink(f);
+    const cost = state.photoSimulation ? 'sans frais (simulation)' : `pour environ ${state.photoPrice.toFixed(2)} $`;
+    if (confirm(`Préparer deux propositions ${cost} ?`)) {
+      await api('/api/photo', { image: photo, style: $('style').value, consigne: $('consigne').value });
+      $('photoMsg').textContent = ''; await load();
+    }
+  } catch (e) { $('photoMsg').textContent = e.message || 'Photo illisible.'; }
+  $(id).value = '';
+};
+function render() {
+  renderPhotos();
+  $('budget').textContent = `Dépensé aujourd'hui (estimé) : ${state.spent.toFixed(2)} $ sur ${state.cap} $` + (state.simulation ? ' · MODE SIMULATION (aucune vidéo, aucun frais)' : '');
+  $('price').textContent = `Coût estimé : ${price().toFixed(2)} $`;
+  $('list').replaceChildren(...state.jobs.map(j => {
+    const c = el('div'); c.className = 'card';
+    c.append(el('div', `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`), el('p', j.prompt));
+    if (j.error) c.append(el('p', j.error));
+    if (j.file) {
+      const v = el('video'); v.controls = true; v.src = `/videos/${j.file}`;
+      const a = el('a', 'Télécharger'); a.href = v.src; a.download = j.file; a.style.color = '#9cf';
+      c.append(v, a);
+    }
+    const b = el('button', 'Reprendre ce prompt'); b.onclick = () => { $('prompt').value = j.prompt; scrollTo(0, 0); };
+    c.append(el('br'), b);
+    return c;
+  }));
+}
+async function load() { state = await api('/api/etat'); render(); }
+async function run(button, fn) {
+  button.disabled = true; $('msg').textContent = 'Patientez…';
+  try { $('msg').textContent = (await fn()) || ''; } catch (e) { $('msg').textContent = e.message; }
+  button.disabled = false;
+}
+$('enrich').onclick = () => run($('enrich'), async () => {
+  const d = await api('/api/enrichir', { request: $('request').value, duration: $('duration').value });
+  $('prompt').value = d.prompt; return d.note;
+});
+$('go').onclick = () => run($('go'), async () => {
+  if (!confirm(`Générer cette séquence pour environ ${price().toFixed(2)} $ ?`)) return '';
+  await api('/api/generer', { prompt: $('prompt').value || $('request').value, duration: $('duration').value,
+    resolution: $('resolution').value, aspect: $('aspect').value, image });
+  await load(); return 'Demande envoyée.';
+});
+for (const id of ['duration', 'resolution']) $(id).onchange = () => state && render();
+$('image').onchange = () => {
+  const f = $('image').files[0]; image = null;
+  if (!f) return render();
+  if (f.size > 10e6) { $('msg').textContent = 'Image trop grosse (10 Mo max).'; $('image').value = ''; return; }
+  const r = new FileReader(); r.onload = () => { image = r.result; render(); }; r.readAsDataURL(f);
+};
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!Speech) $('mic').hidden = true;
+else $('mic').onclick = () => {
+  const s = new Speech(); s.lang = 'fr-FR';
+  s.onresult = e => { $('request').value = ($('request').value + ' ' + e.results[0][0].transcript).trim(); };
+  s.onerror = e => { $('msg').textContent = 'Dictée impossible : ' + e.error; };
+  s.onend = () => { $('mic').textContent = 'Dicter'; };
+  $('mic').textContent = 'Parlez…'; s.start();
+};
+setInterval(async () => {
+  if (busy || !state) return;
+  if (state.photos.some(p => p.status === 'en cours')) await load();
+  const pending = state.jobs.filter(j => j.status === 'en cours' && j.requestId);
+  if (!pending.length) return;
+  busy = true;
+  let changed = false;
+  for (const j of pending) try { changed = (await api('/api/sequence/' + j.id)).status !== 'en cours' || changed; } catch (e) { $('msg').textContent = e.message; }
+  if (changed) await load();
+  busy = false;
+}, 5000);
+load();
+</script></body></html>
