@@ -46,6 +46,11 @@ const savePhotos = () => fs.writeFileSync(PHOTO_HISTORY, JSON.stringify(photos, 
 // prompt maître de retouche, modifiable sans toucher au code
 const PHOTO_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'photo.md'), 'utf8').trim();
 
+// règles de dialogue jointes à chaque vidéo ; version courte si le prompt est déjà long
+const DIALOGUE_RULES = fs.readFileSync(path.join(__dirname, 'prompts', 'dialogue.md'), 'utf8').trim();
+const DIALOGUE_SHORT = 'STRICT DIALOGUE RULES: only the explicitly assigned character speaks, one at a time, exact French words, perfect lip sync, no added voices or lines. Everyone else keeps their mouth closed. During narration or voice-over, no visible person moves their lips. Keep the same faces, voices and clothes.';
+const VIDEO_PROMPT_MAX = 4096; // limite du service vidéo
+
 async function retouch(dataUrl, instruction) {
   const [, mime, data] = dataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/);
   const r = await fetch(GEMINI_URL + '/interactions', {
@@ -171,7 +176,7 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
 
 // une image ne montre qu'un instant : on retire le déroulé minuté et le son, qui feraient dessiner une planche
 function stillPrompt(prompt) {
-  const titles = /^\s*(SCÈNE|ACTION|CAMÉRA|LUMIÈRE ET COULEURS|SON|QUALITÉ)\s*:?\s*/;
+  const titles = /^\s*(SCÈNE|ACTION|CAMÉRA|LUMIÈRE ET COULEURS|SON|DIALOGUES|QUALITÉ)\s*:?\s*/;
   const parts = { '': [] };
   let part = '';
   for (let line of prompt.split(/\r?\n/)) {
@@ -257,8 +262,10 @@ ACTION (ce qui se passe, seconde par seconde, réaliste pour la durée)
 CAMÉRA (cadrage, objectif, mouvement, profondeur de champ)
 LUMIÈRE ET COULEURS (selon le style demandé)
 SON (ambiance ; pas de narrateur ni de dialogue sauf demande explicite)
+DIALOGUES (une ligne par prise de parole : « secondes, personnage nommé ou sa fonction : "réplique en français" » ; ou « Aucun dialogue » ; pour une voix off : « Narrateur (voix off) : "texte" », aucune personne à l’écran ne bouge les lèvres)
 QUALITÉ (rendu photoréaliste, anatomie et visages naturels et identiques du début à la fin, aucun texte ni logo ajouté)
-Respecte la demande : garde ses personnes, lieux et objets, n'en change pas l'histoire. 250 mots au plus.
+Dialogues : un seul locuteur à la fois ; répliques de 10 mots au plus ; débit lent ; environ 2 secondes de pause entre deux prises de parole si la durée le permet ; jamais plus de texte que la durée ne permet de dire. Les répliques fournies dans la demande sont recopiées mot pour mot, sans coupe ni ajout ; si elles ne tiennent pas dans la durée, garde-les et signale-le par la ligne « ATTENTION : durée trop courte ». Une personne qui écoute garde la bouche fermée. En interview, la personne regarde son interlocuteur, pas la caméra, sauf demande contraire.
+Respecte la demande : garde ses personnes, lieux et objets, n'en change pas l'histoire. 300 mots au plus, répliques comprises.
 Si la demande ne décrit qu'un style ou une qualité d'image, sans aucun sujet, lieu ni action, propose une scène simple qui met ce style en valeur, et commence ta réponse par la seule ligne SCENE_PROPOSEE, suivie du prompt complet.`;
 
 async function enrich({ request, duration, look, aspect }) {
@@ -530,6 +537,8 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   if (!Object.hasOwn(LOOKS, look)) throw fail('Ambiance inconnue.');
   let finalPrompt = prompt.trim();
   if (LOOKS[look] && !finalPrompt.includes(LOOKS[look])) finalPrompt += ' ' + LOOKS[look];
+  const rules = [DIALOGUE_RULES, DIALOGUE_SHORT].find(r => finalPrompt.length + r.length + 2 <= VIDEO_PROMPT_MAX);
+  if (!rules) throw fail('Prompt trop long : raccourcissez-le (environ 3700 caractères au plus).');
   const price = cost(duration, resolution, !!image);
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
 
@@ -538,7 +547,7 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   jobs.unshift(job); save(); // réservé avant l'appel pour que le plafond tienne
   if (!KEY) { job.status = 'simulé'; save(); return job; }
   try {
-    const body = { model: VIDEO_MODEL, prompt: job.prompt, duration, resolution };
+    const body = { model: VIDEO_MODEL, prompt: `${job.prompt}\n\n${rules}`, duration, resolution };
     // avec une image déjà recadrée au format 4:5 ou 5:4, la vidéo suit l'image
     if (!image || !CROPPED[aspect]) body.aspect_ratio = CROPPED[aspect] || aspect;
     if (image) body.image = { url: image };
