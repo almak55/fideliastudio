@@ -8,6 +8,10 @@
   const lookFor = type => sLook.value !== 'auto' ? sLook.value : { documentaire: 'documentaire', reportage: 'reportage', film: 'chaud', serie: 'chaud' }[type] || 'naturel';
   let working = false; // une seule fabrication à la fois
 
+  // le thème saisi est gardé sur l'appareil : un rechargement de la page ne l'efface plus
+  try { $('subject').value ||= localStorage.getItem('scenario-theme') || ''; } catch {}
+  $('subject').addEventListener('input', () => { try { localStorage.setItem('scenario-theme', $('subject').value); } catch {} });
+
   const videoCost = s => 10 * state.rates[s.resolution] + state.imageFee;
   const estimate = () => {
     if (!state) return;

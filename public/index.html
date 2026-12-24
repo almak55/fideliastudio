@@ -295,9 +295,11 @@ const $ = id => document.getElementById(id);
 let state, view = 'accueil', image = null, busy = false;
 const pages = {};
 async function api(url, body) {
-  const r = await fetch(url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch(url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error('Connexion au serveur perdue. Attendez une minute puis réessayez.'); });
   if (r.status === 401) location.href = '/connexion';
-  const data = await r.json();
+  // pendant un redémarrage, l'hébergeur répond par une page web et non par des données
+  const data = await r.json().catch(() => { throw new Error(`Le serveur redémarre ou ne répond pas (code ${r.status}). Attendez une minute puis réessayez.`); });
   if (!r.ok) throw new Error(data.error);
   return data;
 }
