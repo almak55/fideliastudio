@@ -59,7 +59,14 @@
     let s = scriptOf(id);
     while (s.scenes.some(x => !x.prompt)) {
       say(`Prompts : ${s.scenes.filter(x => x.prompt).length} sur ${s.scenes.length}…`);
-      await api('/api/scenario/detail', { id });
+      for (let attempt = 1; ; attempt++) {
+        try { await api('/api/scenario/detail', { id }); break; }
+        catch (e) { // redémarrage du serveur : on patiente et on reprend où on en était
+          if (attempt === 4 || !/redémarre|Connexion au serveur/.test(e.message)) throw e;
+          say('Le serveur redémarre, reprise dans 30 secondes…');
+          await new Promise(r => setTimeout(r, 30000));
+        }
+      }
       await load(); s = scriptOf(id);
     }
   }

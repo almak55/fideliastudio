@@ -324,10 +324,20 @@ const VOICE_RATE = 0.000015; // $ par caractère (15 $ par million)
 const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée' };
 
 // scénario en deux temps : le plan d'abord (univers, narration), puis les prompts par lots de 6 séquences
+// un modèle laisse parfois un vrai saut de ligne à l'intérieur d'un texte : JSON.parse le refuse
+function parseJson(t) {
+  t = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
+  return JSON.parse(t.replace(/"(?:[^"\\]|\\.)*"/g, m => m.replace(/[\u0000-\u001f]/g, c => c === '\n' ? '\\n' : ' ')));
+}
 async function askJson(system, user) {
-  const data = await xai('/chat/completions', { model: TEXT_MODEL, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }, 240000);
-  try { const t = data.choices[0].message.content; return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); }
-  catch { throw fail('Réponse illisible du service de texte, réessayez.', 502); }
+  for (let attempt = 1; ; attempt++) {
+    const data = await xai('/chat/completions', { model: TEXT_MODEL, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }, 240000);
+    try { return parseJson(data.choices[0].message.content); }
+    catch {
+      console.error('Texte illisible', data.choices?.[0]?.finish_reason, String(data.choices?.[0]?.message?.content).slice(0, 300));
+      if (attempt === 2) throw fail('Réponse illisible du service de texte, réessayez.', 502);
+    }
+  }
 }
 
 async function writeScript({ subject, type, scenes, aspect = '16:9', look = 'documentaire' }) {
@@ -349,7 +359,7 @@ const findScript = id => scripts.list.find(x => x.id === id && !x.deleted) || ((
 
 async function detailScript({ id }) {
   const item = findScript(id);
-  const todo = item.scenes.map((x, i) => [x, i]).filter(([x]) => !x.prompt).slice(0, 6);
+  const todo = item.scenes.map((x, i) => [x, i]).filter(([x]) => !x.prompt).slice(0, 3); // par petits lots : réponses plus courtes et plus sûres
   if (!todo.length) return item;
   const system = `${DIRECTOR}
 
@@ -365,7 +375,7 @@ Ici tu écris ${todo.length} prompts, un par séquence de 10 secondes. Chaque pr
   let out;
   try { out = await askJson(system, pictures.length ? [{ type: 'text', text }, ...pictures] : text); }
   catch (e) {
-    if (!pictures.length) throw e;
+    if (!pictures.length || e.status === 502) throw e; // 502 : réponse illisible, les images n'y sont pour rien
     out = await askJson(system, text); // le service n'a pas lu les images : prompts écrits sans elles, et signalés
     item.blind = true;
   }
