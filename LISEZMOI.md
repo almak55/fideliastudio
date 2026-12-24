@@ -33,3 +33,7 @@ Sans clé, l'application tourne en **mode simulation** : aucune vidéo, aucun fr
 ## Nouvelle interface
 
 Menu latéral, scénario IA (Grok), voix de narration (Grok TTS, 15 $ par million de caractères), galeries paginées et suppression des médias. Musique, montage et abonnement : à venir.
+
+## Musique et montage
+
+Musique : paroles par Grok, chansons par Lyria 3.5 (clé Gemini, 0,08 $ par chanson). Montage : ffmpeg sur le serveur, films 720p dans le dossier montages du disque.

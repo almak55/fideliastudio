@@ -156,8 +156,52 @@ audio{width:100%}
 
   <section data-view="bibli" hidden><h1>Bibliothèque média</h1><div class="grid wide" id="library"></div></section>
   <section data-view="exports" hidden><h1>Exports</h1><div class="panel" id="exports"></div></section>
-  <section data-view="musique" hidden><h1>Musique &amp; Sons</h1><p class="panel">Bientôt disponible.</p></section>
-  <section data-view="montage" hidden><h1>Montage intelligent</h1><p class="panel">Bientôt disponible : assembler vos scènes et la narration en un seul film.</p></section>
+  <section data-view="musique" hidden>
+    <h1>Musique &amp; Sons</h1>
+    <div class="panel">
+      <b>1. Paroles</b>
+      <input id="theme" placeholder="Thème : le fleuve Congo au lever du jour" aria-label="Thème">
+      <div class="row">
+        <select id="genre" aria-label="Genre"><option>rumba congolaise</option><option>gospel</option><option>musique de film orchestrale</option><option>afrobeat</option><option>pop</option><option>rap</option><option>jazz</option><option>ambiance documentaire</option></select>
+        <select id="language" aria-label="Langue"><option>français</option><option>lingala</option><option>anglais</option></select>
+        <button type="button" id="writeLyrics">Écrire les paroles</button>
+      </div>
+      <textarea id="lyrics" rows="8" maxlength="4000" placeholder="Paroles (vous pouvez les écrire ou les modifier)" aria-label="Paroles"></textarea>
+      <b>2. Paramètres musicaux</b>
+      <div class="row">
+        <select id="mood" aria-label="Ambiance"><option>joyeuse</option><option>émouvante</option><option>épique</option><option>calme</option><option>mystérieuse</option><option>solennelle</option></select>
+        <select id="tempo" aria-label="Tempo"><option>lent</option><option selected>modéré</option><option>rapide</option></select>
+        <select id="singer" aria-label="Voix"><option value="voix d'homme">Voix d'homme</option><option value="voix de femme">Voix de femme</option><option value="chœur">Chœur</option><option value="instrumental">Instrumental</option></select>
+        <select id="versions" aria-label="Versions"><option value="2">2 versions</option><option value="1">1 version</option></select>
+      </div>
+      <input id="instruments" placeholder="Instruments (facultatif) : guitare, sanza, cordes" aria-label="Instruments">
+      <div class="row"><button class="gold" type="button" id="compose">3. Créer la chanson</button><span id="musicPrice"></span></div>
+      <p class="msg" id="musicMsg"></p>
+    </div>
+    <h2>Mes musiques</h2><div class="grid wide" id="songs"></div>
+  </section>
+
+  <section data-view="montage" hidden>
+    <h1>Montage intelligent</h1>
+    <div class="panel">
+      <input id="filmTitle" placeholder="Titre du film" aria-label="Titre">
+      <b>Plans disponibles (touchez pour ajouter)</b>
+      <div class="grid" id="sources"></div>
+      <b>Votre film, dans l'ordre</b>
+      <div id="timeline"></div>
+      <label>Narration <select id="filmVoice"></select></label>
+      <label>Musique <select id="filmMusic"></select></label>
+      <div class="row">
+        <select id="filmAspect" aria-label="Format"><option>16:9</option><option>9:16</option></select>
+        <select id="photoSeconds" aria-label="Durée des photos"><option value="4">Photos : 4 s</option><option value="6" selected>Photos : 6 s</option><option value="8">Photos : 8 s</option><option value="10">Photos : 10 s</option></select>
+        <label><input type="checkbox" id="ambiance" checked> Garder le son des vidéos, en fond</label>
+      </div>
+      <button class="gold" type="button" id="assemble">Assembler le film</button>
+      <p class="msg" id="filmMsg"></p>
+    </div>
+    <h2>Mes films</h2><div class="grid wide" id="films"></div>
+  </section>
+
   <section data-view="abonnement" hidden><h1>Abonnement</h1><p class="panel">Bientôt disponible.</p></section>
 </main>
 <dialog id="detail"></dialog>
@@ -184,8 +228,8 @@ const MENU = [['accueil', 'Accueil', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['nouveau
   ['scenario', 'Scénario IA', 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4'], ['video', 'Générateur vidéo IA', 'M3 5h18v14H3zM10 9l5 3-5 3z'],
   ['photo', 'Studio Photo', 'M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
   ['voix', 'Voix & Narration', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3'],
-  ['musique', 'Musique & Sons', 'M9 18V5l11-2v13M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM20 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z', 1],
-  ['montage', 'Montage intelligent', 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6', 1],
+  ['musique', 'Musique & Sons', 'M9 18V5l11-2v13M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM20 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z'],
+  ['montage', 'Montage intelligent', 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6'],
   ['bibli', 'Bibliothèque média', 'M3 5h18v14H3zM3 17l6-6 5 5 3-3 4 4'], ['exports', 'Exports', 'M12 4v11M7 11l5 5 5-5M4 20h16'], null,
   ['abonnement', 'Abonnement', 'M6 4h12l4 6-10 11L2 10zM2 10h20', 1]];
 for (const m of MENU) {
@@ -258,6 +302,41 @@ const voiceItem = v => ({
   show() { open('Narration', v.file && el('audio', { src: `/voix/${v.file}`, controls: true }), el('p', { textContent: v.text }),
     el('div', { className: 'row' }, v.file && link(`/voix/${v.file}`, v.file), button('Supprimer', () => remove('/api/voix/supprimer', v.id, 'cette narration'), 'danger'))); },
 });
+const songItem = m => ({
+  id: m.id, title: m.title, text: `${m.status} · ${m.cost.toFixed(2)} $`, search: m.title + ' ' + m.prompt, file: m.file && `/musique/${m.file}`, name: m.file,
+  thumb: () => el('span', { className: 'thumb', textContent: m.status === 'prête' ? 'Musique' : m.status }),
+  show() { open(m.title, m.file && el('audio', { src: `/musique/${m.file}`, controls: true }), m.error && el('p', { className: 'msg', textContent: m.error }),
+    el('p', { textContent: m.prompt, style: 'white-space:pre-wrap' }), el('div', { className: 'row' }, m.file && link(`/musique/${m.file}`, m.file), button('Supprimer', () => remove('/api/musique/supprimer', m.id, 'cette musique'), 'danger'))); },
+});
+const filmItem = f => ({
+  id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo` : f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
+  thumb: () => f.file ? el('video', { src: `/montages/${f.file}#t=0.5`, preload: 'metadata', muted: true, playsInline: true }) : el('span', { className: 'thumb', textContent: f.status }),
+  show() { open(f.title, f.file && el('video', { src: `/montages/${f.file}`, controls: true, playsInline: true }), f.note && el('p', { className: 'msg', textContent: f.note }), f.error && el('p', { className: 'msg', textContent: f.error }),
+    el('div', { className: 'row' }, f.file && link(`/montages/${f.file}`, f.file), button('Supprimer', () => remove('/api/montage/supprimer', f.id, 'ce film'), 'danger'))); },
+});
+let timeline = [];
+function renderTimeline() {
+  const move = (i, d) => { [timeline[i], timeline[i + d]] = [timeline[i + d], timeline[i]]; renderTimeline(); };
+  $('timeline').replaceChildren(...timeline.map((c, i) => {
+    const up = button('Monter', () => move(i, -1)), down = button('Descendre', () => move(i, 1));
+    up.disabled = !i; down.disabled = i === timeline.length - 1;
+    return el('div', { className: 'row', style: 'margin:6px 0' }, el('span', { textContent: `${i + 1}. ${c.label}`, style: 'flex:1 1 200px' }), up, down, button('Retirer', () => { timeline.splice(i, 1); renderTimeline(); }, 'danger'));
+  }));
+  if (!timeline.length) $('timeline').append(el('span', { className: 'empty', textContent: 'Aucun plan pour le moment.' }));
+}
+function renderMontage() {
+  const clips = [...state.jobs.filter(j => j.file).map(j => ({ kind: 'video', id: j.id, label: 'Vidéo : ' + short(j.prompt, 40), thumb: () => el('video', { src: `/videos/${j.file}#t=0.5`, preload: 'metadata', muted: true, playsInline: true }) })),
+    ...state.photos.flatMap(p => [p.original, ...p.files.map(f => f.file)].map(name => ({ kind: 'photo', id: p.id, name, label: `Photo ${p.day} (${name.split('.')[0]})`, thumb: () => el('img', { src: `/photos/${p.id}/${name}`, alt: '', loading: 'lazy' }) })))];
+  $('sources').replaceChildren(...clips.map(c => el('button', { type: 'button', className: 'card', onclick: () => { timeline.push(c); renderTimeline(); } }, c.thumb(), el('span', {}, el('small', { textContent: c.label })))));
+  if (!clips.length) $('sources').append(el('span', { className: 'empty', textContent: 'Créez d\'abord des vidéos ou des photos.' }));
+  for (const [id, items, none] of [['filmVoice', state.voices.filter(v => v.file).map(v => [v.id, short(v.text, 45)]), 'Sans narration'], ['filmMusic', state.songs.filter(m => m.file).map(m => [m.id, m.title]), 'Sans musique']]) {
+    const chosen = $(id).value;
+    $(id).replaceChildren(el('option', { value: '', textContent: none }), ...items.map(([value, textContent]) => el('option', { value, textContent })));
+    $(id).value = items.some(i => i[0] === chosen) ? chosen : '';
+  }
+  renderTimeline();
+  if (!state.montageReady) $('filmMsg').textContent = 'Outil de montage (ffmpeg) absent du serveur.';
+}
 const scriptItem = s => ({
   id: s.id, title: s.title, text: `${s.type} · ${s.scenes.length} scènes`, search: s.title + ' ' + s.scenes.map(x => x.narration).join(' '),
   thumb: () => el('img', { src: `/img/${s.type === 'documentaire' ? 'doc' : s.type}.jpg`, alt: '' }),
@@ -295,14 +374,17 @@ function render() {
   $('budget').textContent = `Budget du jour : ${state.spent.toFixed(2)} $ / ${state.cap} $` + (state.simulation ? ' · simulation' : '');
   $('price').textContent = `Coût estimé : ${price().toFixed(2)} $`;
   $('voicePrice').textContent = `Coût estimé : ${voicePrice().toFixed(3)} $`;
-  const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem);
-  if (view === 'accueil') gallery('recent', [...videos, ...scripts].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4), 4);
+  const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem), songs = state.songs.map(songItem), films = state.films.map(filmItem);
+  $('musicPrice').textContent = `Coût : ${($('versions').value * state.musicPrice).toFixed(2)} $`;
+  if (view === 'musique') gallery('songs', songs);
+  if (view === 'montage') { renderMontage(); gallery('films', films); }
+  if (view === 'accueil') gallery('recent', [...videos, ...scripts, ...films].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4), 4);
   if (view === 'projets') { gallery('scripts', scripts); gallery('videos', videos); }
   if (view === 'photo') gallery('photos', photos);
   if (view === 'voix') gallery('voices', voices);
-  if (view === 'bibli') gallery('library', [...videos.filter(v => v.file), ...photos, ...voices].sort((a, b) => b.id.localeCompare(a.id)), 12);
+  if (view === 'bibli') gallery('library', [...videos.filter(v => v.file), ...photos, ...voices, ...songs.filter(m => m.file), ...films.filter(f => f.file)].sort((a, b) => b.id.localeCompare(a.id)), 12);
   if (view === 'exports') {
-    const rows = [...videos, ...voices].filter(i => i.file).map(i => [i.file, i.name, i.title]).concat(photos.flatMap(p => p.files.map(([href, name]) => [href, name, p.title])));
+    const rows = [...films, ...videos, ...voices, ...songs].filter(i => i.file).map(i => [i.file, i.name, i.title]).concat(photos.flatMap(p => p.files.map(([href, name]) => [href, name, p.title])));
     $('exports').replaceChildren(...rows.map(([href, name, title]) => el('div', { className: 'row' }, el('span', { textContent: `${name} · ${title}`, style: 'flex:1' }), link(href, name))));
     if (!rows.length) $('exports').textContent = 'Aucun fichier à exporter pour le moment.';
   }
@@ -333,6 +415,19 @@ $('speak').onclick = () => run($('speak'), 'voiceMsg', async () => {
   await load(); return 'Narration prête.';
 });
 $('voiceText').oninput = () => render();
+$('versions').onchange = render;
+const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value, language: $('language').value,
+  mood: $('mood').value, tempo: $('tempo').value, voice: $('singer').value, instruments: $('instruments').value, versions: $('versions').value });
+$('writeLyrics').onclick = () => run($('writeLyrics'), 'musicMsg', async () => { $('lyrics').value = (await api('/api/paroles', songFields())).lyrics; });
+$('compose').onclick = () => run($('compose'), 'musicMsg', async () => {
+  if (!confirm(`Créer la chanson pour environ ${($('versions').value * state.musicPrice).toFixed(2)} $ ?`)) return '';
+  await api('/api/musique', songFields()); await load(); return 'Création en cours, patientez une à deux minutes.';
+});
+$('assemble').onclick = () => run($('assemble'), 'filmMsg', async () => {
+  await api('/api/montage', { title: $('filmTitle').value, clips: timeline.map(({ kind, id, name }) => ({ kind, id, name })), voice: $('filmVoice').value,
+    music: $('filmMusic').value, aspect: $('filmAspect').value, seconds: $('photoSeconds').value, ambiance: $('ambiance').checked });
+  await load(); return 'Montage en cours. Le film apparaîtra dans « Mes films ».';
+});
 // réduit à 2560 px et retire les métadonnées (dont la position GPS)
 async function shrink(file) {
   const bmp = await createImageBitmap(file);
@@ -374,7 +469,8 @@ setInterval(async () => {
   busy = true;
   try {
     let changed = false;
-    if (state.photos.some(p => p.status === 'en cours')) changed = (await api('/api/etat')).photos.some(p => state.photos.find(x => x.id === p.id)?.status !== p.status);
+    const waiting = ['photos', 'songs', 'films'].filter(k => state[k].some(p => p.status === 'en cours'));
+    if (waiting.length) { const now = await api('/api/etat'); changed = waiting.some(k => now[k].some(p => state[k].find(x => x.id === p.id)?.status !== p.status)); }
     for (const j of state.jobs.filter(j => j.status === 'en cours' && j.requestId)) changed = (await api('/api/sequence/' + j.id)).status !== 'en cours' || changed;
     if (changed) await load();
   } catch (e) { $('msg').textContent = e.message; }

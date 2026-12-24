@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFile, spawnSync } = require('child_process');
 
 const envFile = path.join(__dirname, '.env');
 if (fs.existsSync(envFile)) {
@@ -105,7 +106,7 @@ function deletePhoto({ id }) {
 let jobs = fs.existsSync(HISTORY) ? JSON.parse(fs.readFileSync(HISTORY, 'utf8')) : [];
 const save = () => fs.writeFileSync(HISTORY, JSON.stringify(jobs, null, 2));
 const today = () => new Date().toLocaleDateString('fr-CA');
-const spentToday = () => [...jobs, ...photos, ...voices].filter(j => j.day === today()).reduce((s, j) => s + j.cost, 0);
+const spentToday = () => [...jobs, ...photos, ...voices, ...songs].filter(j => j.day === today()).reduce((s, j) => s + j.cost, 0);
 const cost = (duration, resolution, hasImage) =>
   Math.round((duration * RATES[resolution] + (hasImage ? IMAGE_FEE : 0)) * 100) / 100;
 
@@ -205,9 +206,171 @@ async function speak({ text, voice }) {
   voiceStore.save(); return item;
 }
 
+// musique (Lyria, via la clé Gemini)
+const MUSIC_MODEL = process.env.LYRIA_MODEL || 'lyria-3.5';
+const MUSIC_PRICE = 0.08; // $ par chanson
+const musicStore = store('musique');
+const songs = musicStore.list;
+for (const x of songs) if (x.status === 'en cours') x.status = 'interrompu';
+
+const clean = (v, n = 80) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+async function writeLyrics({ theme, genre, language }) {
+  theme = clean(theme, 1000);
+  if (!theme) throw fail('Indiquez le thème de la chanson.');
+  if (!KEY) throw fail('Clé Grok absente : paroles impossibles.');
+  const data = await xai('/chat/completions', { model: TEXT_MODEL, messages: [
+    { role: 'system', content: `Tu es parolier. Écris des paroles originales en ${clean(language, 30) || 'français'}, style ${clean(genre) || 'libre'}, avec les balises [Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Refrain]. N'imite et ne cite aucune chanson existante. Réponds avec les paroles seules.` },
+    { role: 'user', content: theme },
+  ] }, 180000);
+  return { lyrics: data.choices[0].message.content.trim() };
+}
+
+function musicPrompt({ theme, lyrics, genre, mood, tempo, instruments, voice, language }) {
+  const parts = [`Musique originale, genre ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
+  if (clean(instruments, 200)) parts.push(`Instruments : ${clean(instruments, 200)}.`);
+  if (clean(theme, 500)) parts.push(`Thème : ${clean(theme, 500)}.`);
+  if (voice === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
+  else {
+    parts.push(`Chant : ${clean(voice, 40) || 'voix au choix'}, en ${clean(language, 30) || 'français'}.`);
+    const text = String(lyrics || '').trim().slice(0, 4000);
+    if (text) parts.push('Paroles à chanter :\n' + text);
+  }
+  return parts.join(' ');
+}
+
+async function makeSong(item) {
+  try {
+    const r = await fetch(GEMINI_URL + '/interactions', { method: 'POST',
+      headers: { 'x-goog-api-key': GEMINI_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: MUSIC_MODEL, input: item.prompt }), signal: AbortSignal.timeout(300000) });
+    const text = await r.text();
+    if (!r.ok) { if (r.status < 500) item.cost = 0; throw new Error(`API Gemini ${r.status} : ${text.slice(0, 300)}`); }
+    const out = JSON.parse(text);
+    const audio = out.output_audio || (out.steps || []).flatMap(x => x.content || []).filter(c => c.type === 'audio').pop();
+    if (!audio?.data) throw new Error('Lyria n’a renvoyé aucun son (demande peut-être refusée).');
+    if (!item.deleted) {
+      item.file = `chanson-${item.id}.${audio.mime_type === 'audio/wav' ? 'wav' : 'mp3'}`;
+      fs.writeFileSync(path.join(musicStore.folder, item.file), Buffer.from(audio.data, 'base64'));
+    }
+    item.status = 'prête';
+  } catch (e) { item.status = 'échec'; item.error = e.message; }
+  musicStore.save();
+}
+
+function newSong(body) {
+  if (!GEMINI_KEY) throw fail('Clé Gemini absente : musique impossible.');
+  if (!clean(body.theme) && !String(body.lyrics || '').trim()) throw fail('Indiquez un thème ou des paroles.');
+  const count = body.versions === '1' ? 1 : 2;
+  if (spentToday() + count * MUSIC_PRICE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
+  const base = Date.now().toString(36);
+  for (let i = 1; i <= count; i++) {
+    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt: musicPrompt(body), cost: MUSIC_PRICE, status: 'en cours' };
+    songs.unshift(item); makeSong(item);
+  }
+  musicStore.save(); return { ok: true };
+}
+
+// montage (ffmpeg) : plans normalisés un par un, puis assemblés et mixés
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
+const HAS_FFMPEG = !spawnSync(FFMPEG, ['-version']).error;
+const filmStore = store('montages');
+const films = filmStore.list;
+for (const x of films) if (x.status === 'en cours') x.status = 'interrompu';
+
+const ffmpeg = args => new Promise((resolve, reject) => execFile(FFMPEG, ['-hide_banner', '-nostdin', '-y', ...args],
+  { maxBuffer: 20e6, timeout: 20 * 60e3 }, (err, out, log) => err ? reject(new Error('Montage impossible : ' + String(log).trim().split('\n').slice(-2).join(' '))) : resolve(log)));
+// « ffmpeg -i » sans sortie échoue toujours, mais décrit le fichier
+const probe = file => new Promise(resolve => execFile(FFMPEG, ['-hide_banner', '-i', file], (err, out, log) => {
+  const d = String(log).match(/Duration: (\d+):(\d+):([\d.]+)/);
+  resolve({ audio: /Audio:/.test(log), duration: d ? d[1] * 3600 + d[2] * 60 + Number(d[3]) : 0 });
+}));
+
+function clipPath({ kind, id, name }) {
+  if (kind === 'video') {
+    const j = jobs.find(x => x.id === id && !x.deleted && x.file);
+    if (j) return path.join(VIDEOS, j.file);
+  } else if (kind === 'photo') {
+    const p = photos.find(x => x.id === id && !x.deleted);
+    if (p && [p.original, ...p.files.map(f => f.file)].includes(name)) return path.join(PHOTOS, p.id, name);
+  }
+  throw fail('Un plan sélectionné n’existe plus.');
+}
+
+async function assemble(film, clips, voiceFile, musicFile, opts) {
+  const tmp = fs.mkdtempSync(path.join(filmStore.folder, 'tmp-'));
+  try {
+    const [w, h] = opts.aspect === '9:16' ? [720, 1280] : [1280, 720];
+    const fit = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1`;
+    const enc = ['-r', '25', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '128k'];
+    const silence = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
+    const list = [];
+    for (const [i, clip] of clips.entries()) {
+      const out = path.join(tmp, `${i}.mp4`);
+      if (clip.kind === 'photo') { // zoom lent
+        const n = opts.seconds * 25;
+        const zoom = `scale=${w * 2}:${h * 2}:force_original_aspect_ratio=increase,crop=${w * 2}:${h * 2},zoompan=z='1+0.12*on/${n}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${n}:s=${w}x${h}:fps=25,setsar=1`;
+        await ffmpeg(['-i', clip.file, ...silence, '-vf', zoom, '-frames:v', String(n), '-shortest', ...enc, out]);
+      } else {
+        const info = await probe(clip.file);
+        const own = info.audio && opts.ambiance;
+        await ffmpeg(['-i', clip.file, ...(own ? [] : silence), '-map', '0:v:0', '-map', own ? '0:a:0' : '1:a:0', '-vf', fit,
+          ...(own ? ['-af', 'volume=0.25,apad'] : []), '-shortest', ...enc, out]);
+      }
+      list.push(`file '${i}.mp4'`);
+    }
+    fs.writeFileSync(path.join(tmp, 'liste.txt'), list.join('\n'));
+    const joined = path.join(tmp, 'joint.mp4');
+    await ffmpeg(['-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'liste.txt'), '-c', 'copy', joined]);
+    const total = (await probe(joined)).duration;
+    const inputs = ['-i', joined]; const filters = []; const mix = ['[0:a]'];
+    if (voiceFile) {
+      const d = (await probe(voiceFile)).duration;
+      if (d > total + 0.5) film.note = `La narration dépasse l'image de ${Math.round(d - total)} s : ajoutez des plans.`;
+      inputs.push('-i', voiceFile); filters.push(`[${mix.length}:a]aresample=48000,apad[v]`); mix.push('[v]');
+    }
+    if (musicFile) {
+      inputs.push('-stream_loop', '-1', '-i', musicFile);
+      filters.push(`[${mix.length}:a]aresample=48000,volume=${voiceFile ? 0.18 : 0.8},afade=t=out:st=${Math.max(0, total - 3)}:d=3[m]`); mix.push('[m]');
+    }
+    const output = path.join(filmStore.folder, `film-${film.id}.mp4`);
+    if (mix.length === 1) await ffmpeg(['-i', joined, '-c', 'copy', '-movflags', '+faststart', output]);
+    else {
+      filters.push(`${mix.join('')}amix=inputs=${mix.length}:duration=first:normalize=0,alimiter=limit=0.95[a]`);
+      await ffmpeg([...inputs, '-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', String(total), '-movflags', '+faststart', output]);
+    }
+    if (film.deleted) fs.rmSync(output, { force: true });
+    else { film.file = `film-${film.id}.mp4`; film.duration = Math.round(total); film.size = Math.round(fs.statSync(output).size / 1e5) / 10; }
+    film.status = 'prêt';
+  } catch (e) { film.status = 'échec'; film.error = e.message; }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  filmStore.save();
+}
+
+function newFilm({ title, clips, voice, music, aspect, seconds, ambiance }) {
+  if (!HAS_FFMPEG) throw fail('Outil de montage (ffmpeg) absent du serveur.');
+  if (films.some(f => f.status === 'en cours' && !f.deleted)) throw fail('Un montage est déjà en cours.');
+  if (!Array.isArray(clips) || !clips.length || clips.length > 60) throw fail('Choisissez de 1 à 60 plans.');
+  const list = clips.map(c => ({ kind: c.kind, file: clipPath(c) }));
+  const find = (items, folder, id) => {
+    if (!id) return null;
+    const x = items.find(v => v.id === id && !v.deleted && v.file);
+    if (!x) throw fail('La narration ou la musique choisie n’existe plus.');
+    return path.join(folder, x.file);
+  };
+  const opts = { aspect: aspect === '9:16' ? '9:16' : '16:9', seconds: [4, 6, 8, 10].includes(Number(seconds)) ? Number(seconds) : 6, ambiance: !!ambiance };
+  const voiceFile = find(voices, voiceStore.folder, voice), musicFile = find(songs, musicStore.folder, music);
+  const film = { id: Date.now().toString(36), day: today(), title: clean(title, 120) || 'Mon film', cost: 0, status: 'en cours' };
+  films.unshift(film); filmStore.save();
+  assemble(film, list, voiceFile, musicFile, opts);
+  return film;
+}
+
 function remove(kind, { id }) {
   const [list, persist, folder] = kind === 'voix' ? [voices, voiceStore.save, voiceStore.folder]
-    : kind === 'scenario' ? [scripts.list, scripts.save, scripts.folder] : [jobs, () => save(), VIDEOS];
+    : kind === 'scenario' ? [scripts.list, scripts.save, scripts.folder]
+    : kind === 'musique' ? [songs, musicStore.save, musicStore.folder]
+    : kind === 'montage' ? [films, filmStore.save, filmStore.folder] : [jobs, () => save(), VIDEOS];
   const item = list.find(x => x.id === id && !x.deleted);
   if (!item) throw fail('Élément inconnu.', 404);
   if (item.file) fs.rmSync(path.join(folder, item.file), { force: true });
@@ -321,12 +484,15 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/generer') return send(200, await generate(body));
       if (url.pathname === '/api/scenario') return send(200, await writeScript(body));
       if (url.pathname === '/api/voix') return send(200, await speak(body));
-      const del = url.pathname.match(/^\/api\/(sequence|voix|scenario)\/supprimer$/);
+      if (url.pathname === '/api/paroles') return send(200, await writeLyrics(body));
+      if (url.pathname === '/api/musique') return send(200, newSong(body));
+      if (url.pathname === '/api/montage') return send(200, newFilm(body));
+      const del = url.pathname.match(/^\/api\/(sequence|voix|scenario|musique|montage)\/supprimer$/);
       if (del) return send(200, remove(del[1], body));
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, photoSimulation: !GEMINI_KEY, photoPrice: 2 * PHOTO_RATE, photos: photos.filter(p => !p.deleted) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !GEMINI_KEY, photoPrice: 2 * PHOTO_RATE, photos: photos.filter(p => !p.deleted) });
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));
@@ -336,6 +502,11 @@ http.createServer(async (req, res) => {
     if (audio) {
       const file = path.join(voiceStore.folder, audio[1]);
       if (fs.existsSync(file)) return sendVideo(req, res, file, 'audio/mpeg');
+    }
+    const media = url.pathname.match(/^\/(musique\/chanson-[a-z0-9]+\.(mp3|wav)|montages\/film-[a-z0-9]+\.mp4)$/);
+    if (media) {
+      const file = path.join(DATA, media[1]);
+      if (fs.existsSync(file)) return sendVideo(req, res, file, { mp3: 'audio/mpeg', wav: 'audio/wav' }[media[2]] || 'video/mp4');
     }
     const asset = url.pathname.match(/^\/img\/([a-z0-9]+)\.jpg$/);
     if (asset) {
