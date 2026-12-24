@@ -17,7 +17,7 @@ const KEY = process.env.XAI_API_KEY || '';
 const BASE = process.env.XAI_BASE_URL || 'https://api.x.ai/v1';
 const VIDEO_MODEL = process.env.XAI_VIDEO_MODEL || 'grok-imagine-video-1.5-lite';
 const TEXT_MODEL = process.env.XAI_TEXT_MODEL || 'grok-4.7';
-const DAILY_CAP = Number(process.env.PLAFOND_JOUR_USD) || 5;
+const DAILY_CAP = Number(process.env.PLAFOND_JOUR_USD) || 21; // environ 20 €
 const RATES = { '480p': 0.02, '720p': 0.03, '1080p': 0.14 }; // $/s, à vérifier sur la page tarifs xAI
 // formats acceptés tels quels par le service vidéo, et formats obtenus en recadrant l'un d'eux (ffmpeg)
 const ASPECTS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'];
