@@ -491,6 +491,8 @@ function readJson(req) {
 // Le cookie est signé avec le mot de passe : le changer déconnecte tous les appareils.
 const SESSION_DAYS = 30;
 const failures = new Map();
+// lisibles sans connexion : nécessaires à l'installation sur le téléphone
+const PUBLIC = new Set(['/img/logo.jpg', '/manifest.webmanifest', '/img/icon-180.png', '/img/icon-192.png', '/img/icon-512.png']);
 const hash = s => crypto.createHash('sha256').update(s).digest();
 const sign = expiry => crypto.createHmac('sha256', hash('session:' + PASSWORD)).update(String(expiry)).digest('hex');
 const sessionCookie = (value, maxAge) => `session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${process.env.RENDER ? '; Secure' : ''}`;
@@ -501,7 +503,7 @@ function authorized(req) {
   return !!m && Number(m[1]) > Date.now() && crypto.timingSafeEqual(Buffer.from(m[2], 'hex'), Buffer.from(sign(m[1]), 'hex'));
 }
 
-const loginPage = message => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connexion · FideliA Studio AI</title>
+const loginPage = message => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connexion · FideliA Studio AI</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/img/icon-192.png"><link rel="apple-touch-icon" href="/img/icon-180.png"><meta name="theme-color" content="#0d1019"><meta name="apple-mobile-web-app-title" content="FideliA">
 <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1019;color:#f2f3f7;font:15px system-ui,sans-serif;padding:16px}
 form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px;background:#141926;border:1px solid #c8922f;border-radius:16px;padding:22px}
 img{width:100%;border-radius:10px;background:#000}input,button{font:inherit;min-height:48px;border-radius:10px;padding:0 14px}
@@ -553,7 +555,7 @@ http.createServer(async (req, res) => {
     if (PASSWORD) {
       if (req.url === '/connexion') return await login(req, res);
       if (req.url === '/deconnexion' && req.method === 'POST') { res.writeHead(303, { 'Set-Cookie': sessionCookie('', 0), Location: '/connexion' }); return res.end(); }
-      if (!authorized(req) && req.url !== '/img/logo.jpg') {
+      if (!authorized(req) && !PUBLIC.has(req.url)) {
         if (req.url === '/') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
         return send(401, { error: 'Session expirée, reconnectez-vous.' });
       }
@@ -605,6 +607,9 @@ http.createServer(async (req, res) => {
       const file = path.join(PHOTOS, photo[1], `${photo[2]}.${photo[3]}`);
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), `image/${photo[3] === 'jpg' ? 'jpeg' : photo[3]}`);
     }
+    if (url.pathname === '/manifest.webmanifest') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'manifest.webmanifest')), 'application/manifest+json');
+    const icon = url.pathname.match(/^\/img\/(icon-(?:180|192|512))\.png$/);
+    if (icon) return send(200, fs.readFileSync(path.join(__dirname, 'public', 'img', icon[1] + '.png')), 'image/png');
     if (url.pathname === '/logo.jpg') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'logo.jpg')), 'image/jpeg');
     if (url.pathname === '/') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'index.html')), 'text/html; charset=utf-8');
     send(404, { error: 'Introuvable.' });

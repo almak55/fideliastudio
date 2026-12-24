@@ -43,3 +43,5 @@ Musique : paroles par Grok, chansons par Lyria 3.5 (clé Gemini, 0,08 $ par chan
 Variable OPENAI_API_KEY. ChatGPT sert de modèle de couleurs ; les tons sont reportés dans le navigateur sur la photo de Gemini, sans la redessiner.
 
 Connexion : page /connexion, session de 30 jours, bouton « Se déconnecter » dans le menu.
+
+Installation sur téléphone : manifest.webmanifest et icônes dans public/img/. Android : menu Chrome > Installer l'application. iPhone : Safari > Partager > Sur l'écran d'accueil.

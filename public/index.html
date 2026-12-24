@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/img/icon-192.png"><link rel="apple-touch-icon" href="/img/icon-180.png"><meta name="theme-color" content="#0d1019"><meta name="apple-mobile-web-app-title" content="FideliA">
 <title>FideliA Studio AI</title>
 <style>
 *{box-sizing:border-box}
@@ -278,7 +279,7 @@ function go(name) {
   view = name;
   for (const s of document.querySelectorAll('[data-view]')) s.hidden = s.dataset.view !== name;
   for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.nav === name);
-  history.replaceState(null, '', '#' + name);
+  if (location.hash !== '#' + name) history[location.hash ? 'pushState' : 'replaceState'](null, '', '#' + name); // le bouton retour revient à la page précédente
   document.body.classList.remove('open'); scrollTo(0, 0); render();
 }
 for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
@@ -557,6 +558,8 @@ setInterval(async () => {
   } catch (e) { $('msg').textContent = e.message; }
   busy = false;
 }, 5000);
-go(document.querySelector(`[data-view="${CSS.escape(location.hash.slice(1))}"]`) ? location.hash.slice(1) : 'accueil');
+const fromHash = () => document.querySelector(`[data-view="${CSS.escape(location.hash.slice(1))}"]`) ? location.hash.slice(1) : 'accueil';
+addEventListener('popstate', () => { if ($('detail').open) $('detail').close(); go(fromHash()); });
+go(fromHash());
 load().catch(e => { $('budget').textContent = e.message; });
 </script></body></html>
