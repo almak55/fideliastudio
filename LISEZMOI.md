@@ -41,3 +41,5 @@ Musique : paroles par Grok, chansons par Lyria 3.5 (clé Gemini, 0,08 $ par chan
 ## Couleurs ChatGPT (Studio Photo)
 
 Variable OPENAI_API_KEY. ChatGPT sert de modèle de couleurs ; les tons sont reportés dans le navigateur sur la photo de Gemini, sans la redessiner.
+
+Connexion : page /connexion, session de 30 jours, bouton « Se déconnecter » dans le menu.

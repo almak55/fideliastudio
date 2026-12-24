@@ -487,22 +487,46 @@ function readJson(req) {
   });
 }
 
-// mot de passe (authentification du navigateur), avec blocage après 10 échecs en 15 minutes
+// connexion par mot de passe puis cookie signé valable 30 jours ; blocage après 10 échecs en 15 minutes.
+// Le cookie est signé avec le mot de passe : le changer déconnecte tous les appareils.
+const SESSION_DAYS = 30;
 const failures = new Map();
 const hash = s => crypto.createHash('sha256').update(s).digest();
-function authorized(req, res) {
+const sign = expiry => crypto.createHmac('sha256', hash('session:' + PASSWORD)).update(String(expiry)).digest('hex');
+const sessionCookie = (value, maxAge) => `session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${process.env.RENDER ? '; Secure' : ''}`;
+const newSession = () => { const expiry = Date.now() + SESSION_DAYS * 86400e3; return sessionCookie(`${expiry}.${sign(expiry)}`, SESSION_DAYS * 86400); };
+
+function authorized(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)session=(\d+)\.([a-f0-9]{64})/);
+  return !!m && Number(m[1]) > Date.now() && crypto.timingSafeEqual(Buffer.from(m[2], 'hex'), Buffer.from(sign(m[1]), 'hex'));
+}
+
+const loginPage = message => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connexion · FideliA Studio AI</title>
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1019;color:#f2f3f7;font:15px system-ui,sans-serif;padding:16px}
+form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px;background:#141926;border:1px solid #c8922f;border-radius:16px;padding:22px}
+img{width:100%;border-radius:10px;background:#000}input,button{font:inherit;min-height:48px;border-radius:10px;padding:0 14px}
+input{background:#0b0d14;color:#f2f3f7;border:1px solid #3a4256}
+button{border:1px solid #fff0b8;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);color:#17130a;font-weight:800;cursor:pointer}p{margin:0;color:#ffc857}</style></head><body>
+<form method="post" action="/connexion"><img src="/img/logo.jpg" alt="FideliA Studio AI">
+<input type="hidden" name="username" value="fidelia" autocomplete="username">
+<label for="password">Mot de passe</label><input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+<button>Se connecter</button><p>${message}</p></form></body></html>`;
+
+async function login(req, res) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim();
+  const page = (status, message) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(loginPage(message)); };
+  if (req.method !== 'POST') return page(200, '');
+  let body = '';
+  for await (const chunk of req) { body += chunk; if (body.length > 2000) return page(413, 'Requête trop longue.'); }
   let f = failures.get(ip);
   if (f && Date.now() - f.since > 15 * 60e3) { failures.delete(ip); f = null; }
-  if (f && f.count >= 10) { res.writeHead(429); res.end('Trop de tentatives. Réessayez dans 15 minutes.'); return false; }
-  const [scheme, value] = String(req.headers.authorization || '').split(' ');
-  if (scheme === 'Basic' && value) {
-    const given = Buffer.from(value, 'base64').toString();
-    if (crypto.timingSafeEqual(hash(given.slice(given.indexOf(':') + 1)), hash(PASSWORD))) return true;
+  if (f && f.count >= 10) return page(429, 'Trop de tentatives. Réessayez dans 15 minutes.');
+  if (!crypto.timingSafeEqual(hash(new URLSearchParams(body).get('password') || ''), hash(PASSWORD))) {
     failures.set(ip, { since: f?.since || Date.now(), count: (f?.count || 0) + 1 });
+    return page(401, 'Mot de passe incorrect.');
   }
-  res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="FideliA Studio AI", charset="UTF-8"' }); res.end('Mot de passe requis.');
-  return false;
+  failures.delete(ip);
+  res.writeHead(303, { 'Set-Cookie': newSession(), Location: '/' }); res.end();
 }
 
 // envoi avec reprise partielle, nécessaire à la lecture vidéo sur iPhone
@@ -526,7 +550,15 @@ http.createServer(async (req, res) => {
   };
   try {
     if (req.url === '/sante') return send(200, { ok: true });
-    if (PASSWORD) { if (!authorized(req, res)) return; }
+    if (PASSWORD) {
+      if (req.url === '/connexion') return await login(req, res);
+      if (req.url === '/deconnexion' && req.method === 'POST') { res.writeHead(303, { 'Set-Cookie': sessionCookie('', 0), Location: '/connexion' }); return res.end(); }
+      if (!authorized(req) && req.url !== '/img/logo.jpg') {
+        if (req.url === '/') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
+        return send(401, { error: 'Session expirée, reconnectez-vous.' });
+      }
+      if (req.url === '/api/etat') res.setHeader('Set-Cookie', newSession()); // prolonge la session à chaque visite
+    }
     // sans mot de passe : usage local uniquement, on refuse les autres noms d'hôte
     else if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) return send(403, { error: 'Accès refusé.' });
     const url = new URL(req.url, 'http://localhost');
