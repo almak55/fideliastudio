@@ -49,3 +49,5 @@ Installation sur téléphone : manifest.webmanifest et icônes dans public/img/.
 Studio Photo : une seule photo améliorée, en 4K (repli en 2K si refusé), 0,50 $ réservés par photo. Le prompt maître est dans prompts/photo.md. Remplace les anciennes deux propositions et la combinaison des couleurs.
 
 Studio Photo : public/studio.js contient la Caméra Pro (modes, grille, niveau, retardateur, réglages matériels selon le téléphone), l'AI Photo Lab (retouche locale gratuite, options IA, export JPEG/PNG/WebP/TIFF) et le mode FideliA AI Smart. Non disponible : suivi visage/yeux, HDR, sortie 8K.
+
+Mode par défaut : amélioration fidèle (public/enhance.js), calculée sur le téléphone, gratuite, sans contenu inventé. L'IA créative (prompt maître) est une option payante avec avertissement.

@@ -142,18 +142,20 @@ async function processPhoto(job, image, consigne) {
 
 const photoPrice = (quality = '4k') => OPENAI_KEY ? (quality === '2k' ? OPENAI_RESERVE_2K : OPENAI_RESERVE) : GEMINI_KEY ? PHOTO_RATE : 0;
 
-function newPhoto({ image, consigne, width, height, local, options, mode, quality }) {
+function newPhoto({ image, original, consigne, width, height, local, options, mode, quality }) {
   if (!/^data:image\/(png|jpeg|webp);base64,/.test(image || '')) throw fail('Photo PNG, JPEG ou WebP attendue.');
   const price = local === true ? 0 : photoPrice(quality);
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
   const job = { id: Date.now().toString(36), day: today(), size: proSize(width, height, quality === '2k' ? 2048 * 1152 : undefined), reserve: price, smallSize: proSize(width, height, 2048 * 1152), cost: price, status: 'en cours', files: [] };
-  const [, ext, data] = image.match(/^data:image\/([a-z]+);base64,(.+)$/);
+  const source = /^data:image\/(png|jpeg|webp);base64,/.test(original || '') ? original : image;
+  const [, ext, data] = source.match(/^data:image\/([a-z]+);base64,(.+)$/);
   job.original = `original.${ext === 'jpeg' ? 'jpg' : ext}`;
   fs.mkdirSync(path.join(PHOTOS, job.id));
   fs.writeFileSync(path.join(PHOTOS, job.id, job.original), Buffer.from(data, 'base64'));
   if (local === true) { // retouche faite dans le navigateur : enregistrée sans appel payant
-    const file = `edition.${ext === 'jpeg' ? 'jpg' : ext}`;
-    fs.copyFileSync(path.join(PHOTOS, job.id, job.original), path.join(PHOTOS, job.id, file));
+    const [, type, edited] = image.match(/^data:image\/([a-z]+);base64,(.+)$/);
+    const file = `edition.${type === 'jpeg' ? 'jpg' : type}`;
+    fs.writeFileSync(path.join(PHOTOS, job.id, file), Buffer.from(edited, 'base64'));
     job.files = [{ name: 'edition', file }]; job.status = 'prêt';
   }
   photos.unshift(job); savePhotos();
@@ -633,6 +635,7 @@ http.createServer(async (req, res) => {
     const icon = url.pathname.match(/^\/img\/(icon-(?:180|192|512))\.png$/);
     if (icon) return send(200, fs.readFileSync(path.join(__dirname, 'public', 'img', icon[1] + '.png')), 'image/png');
     if (url.pathname === '/studio.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'studio.js')), 'text/javascript; charset=utf-8');
+    if (url.pathname === '/enhance.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'enhance.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/logo.jpg') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'logo.jpg')), 'image/jpeg');
     if (url.pathname === '/') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'index.html')), 'text/html; charset=utf-8');
     send(404, { error: 'Introuvable.' });

@@ -81,11 +81,20 @@ function slider(label, s, key, min, max, redraw) {
   return el('label', { className: 'slide' }, el('span', { textContent: label }), input);
 }
 
-function openLab(source, { settings = {}, mode = 'auto' } = {}) {
+function openLab(source, { settings = {}, mode = 'auto', faithful: start = true } = {}) {
   const lab = $('lab'), s = { ...DEFAULTS, ...settings };
   const preview = el('div', { className: 'shot' }), msg = el('p', { className: 'msg' });
-  let waiting = null;
-  const redraw = () => { clearTimeout(waiting); waiting = setTimeout(() => preview.replaceChildren(develop(source, s, 800)), 60); };
+  let waiting = null, faithful = start, enhanced = null, comparing = false;
+  // la photo affichée et enregistrée : vos pixels, améliorés ou non
+  const base = () => faithful ? (enhanced ||= enhance(source)) : source;
+  const redraw = () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(() => preview.replaceChildren(develop(comparing ? source : base(), comparing ? DEFAULTS : s, 900)), 60);
+  };
+  const toggle = el('input', { type: 'checkbox', checked: start, onchange: () => { faithful = toggle.checked; redraw(); } });
+  const compare = button('Maintenir pour voir l’original', null);
+  compare.onpointerdown = () => { comparing = true; redraw(); };
+  compare.onpointerup = compare.onpointerleave = compare.onpointercancel = () => { if (comparing) { comparing = false; redraw(); } };
   const group = (title, ...content) => el('details', {}, el('summary', { textContent: title }), ...content);
   const select = (label, key, choices) => {
     const node = el('select', { onchange: () => { s[key] = key === 'rotate' ? Number(node.value) : node.value; redraw(); } },
@@ -101,14 +110,15 @@ function openLab(source, { settings = {}, mode = 'auto' } = {}) {
   const quality = el('select', {}, el('option', { value: '4k', textContent: 'Qualité 4K' }), el('option', { value: '2k', textContent: 'Qualité 2K (moins chère)' }));
 
   const send = async (useAI, smart) => {
-    const options = smart ? [] : boxes.map(b => b.firstChild).filter(i => i.checked).map(i => i.value);
+    const options = smart ? [] : boxes.map(x => x.firstChild).filter(i => i.checked).map(i => i.value);
     const price = state.photoSimulation ? 0 : quality.value === '4k' ? state.photoPrice : state.photoPrice2k;
-    if (useAI && !confirm(`Améliorer cette photo ${price ? `pour environ ${price.toFixed(2)} $ au maximum` : 'sans frais (simulation)'} ?`)) return;
+    if (useAI && !confirm(`L’IA créative redessine l’image : des détails, des textes ou des traits du visage peuvent changer. Continuer ${price ? `pour environ ${price.toFixed(2)} $ au maximum` : 'sans frais (simulation)'} ?`)) return;
     msg.textContent = 'Envoi en cours…';
     try {
-      const out = develop(source, s, 2560);
-      await api('/api/photo', { image: out.toDataURL('image/jpeg', 0.92), width: out.width, height: out.height, local: !useAI,
-        consigne: smart ? '' : detail.value, options, mode: smart ? 'auto' : mode, quality: quality.value });
+      const out = develop(base(), s, useAI ? 2560 : 3840);
+      const original = develop(source, DEFAULTS, 2560);
+      await api('/api/photo', { image: out.toDataURL('image/jpeg', 0.93), original: original.toDataURL('image/jpeg', 0.9),
+        width: out.width, height: out.height, local: !useAI, consigne: smart ? '' : detail.value, options, mode: smart ? 'auto' : mode, quality: quality.value });
       lab.close(); await load(); go('photo');
     } catch (e) { msg.textContent = e.message; }
   };
@@ -116,8 +126,9 @@ function openLab(source, { settings = {}, mode = 'auto' } = {}) {
   lab.replaceChildren(
     el('div', { className: 'row' }, el('h2', { textContent: 'AI Photo Lab', style: 'flex:1;margin:0' }), button('Fermer', () => lab.close())),
     preview,
-    el('button', { type: 'button', className: 'smart', onclick: () => send(true, true) },
-      el('b', { textContent: '✨ FideliA AI Smart' }), el('small', { textContent: 'L’IA s’occupe de tout : qualité, netteté, lumière, couleurs, visage, fond' })),
+    compare,
+    el('label', { className: 'smart fidele' }, el('b', {}, toggle, ' ✨ FideliA AI Smart : amélioration fidèle'), el('small', { textContent: 'Lumière, couleurs, netteté et bruit corrigés. Rien n’est inventé.' })),
+    button('Enregistrer la photo (gratuit)', () => send(false, false), 'gold'),
     group('Lumière', slider('Exposition', s, 'exposure', -100, 100, redraw), slider('Luminosité', s, 'brightness', -100, 100, redraw),
       slider('Contraste', s, 'contrast', -50, 50, redraw), slider('Ombres', s, 'shadows', -100, 100, redraw)),
     group('Couleurs', slider('Saturation', s, 'saturation', -100, 100, redraw), slider('Vibrance', s, 'vibrance', -100, 100, redraw), slider('Température', s, 'temperature', -100, 100, redraw)),
@@ -125,17 +136,18 @@ function openLab(source, { settings = {}, mode = 'auto' } = {}) {
     group('Effets', select('Effet', 'effect', EFFECTS)),
     group('Recadrage', select('Format', 'crop', { orig: 'Original', '1:1': 'Carré 1:1', '4:5': '4:5', '3:4': '3:4', '16:9': '16:9', '9:16': '9:16' }),
       select('Rotation', 'rotate', { 0: '0°', 90: '90°', 180: '180°', 270: '270°' }), slider('Horizon', s, 'straighten', -10, 10, redraw)),
-    group('Portrait, arrière-plan et corrections IA', el('div', { className: 'chips' }, ...boxes), detail),
-    el('label', { className: 'slide' }, el('span', { textContent: 'Sortie IA' }), quality),
-    button('Améliorer avec l’IA et mes choix', () => send(true, false), 'gold'),
-    button('Enregistrer sans IA (gratuit)', () => send(false, false)),
+    group('IA créative (payante)',
+      el('p', { className: 'msg', textContent: 'Elle redessine l’image : des détails et des visages peuvent changer.' }),
+      el('div', { className: 'chips' }, ...boxes), detail,
+      el('label', { className: 'slide' }, el('span', { textContent: 'Sortie' }), quality),
+      button('Lancer l’IA créative', () => send(true, !boxes.some(x => x.firstChild.checked) && !detail.value))),
     msg);
   lab.showModal(); lab.scrollTop = 0; redraw();
 }
 
 async function openPhotoFile(file, options) {
   const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+  const k = Math.min(1, 3840 / Math.max(bmp.width, bmp.height));
   const cv = canvas(bmp.width * k, bmp.height * k); // redessiner retire les métadonnées, dont la position GPS
   cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
   openLab(cv, options);
@@ -241,7 +253,7 @@ async function grab(video) {
     } catch { /* repli sur l'image vidéo */ }
   }
   const w = video.videoWidth / cam.zoom, h = video.videoHeight / cam.zoom;
-  const k = Math.min(1, 2560 / Math.max(w, h));
+  const k = Math.min(1, 3840 / Math.max(w, h));
   const out = canvas(w * k, h * k), c = out.getContext('2d', { willReadFrequently: true });
   const draw = () => c.drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - h) / 2, w, h, 0, 0, out.width, out.height);
   draw();

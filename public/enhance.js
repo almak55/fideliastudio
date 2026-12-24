@@ -1,0 +1,129 @@
+// Amélioration fidèle : corrige lumière, couleurs, bruit et netteté sur les pixels de la photo.
+// Aucun contenu n'est redessiné ni inventé.
+'use strict';
+
+// moyenne sur une fenêtre carrée, en temps constant par pixel
+function boxMean(src, w, h, r) {
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let sum = 0;
+    for (let x = -r; x <= r; x++) sum += src[row + Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0; x < w; x++) {
+      tmp[row + x] = sum / (2 * r + 1);
+      sum += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)];
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = 0;
+    for (let y = -r; y <= r; y++) sum += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = sum / (2 * r + 1);
+      sum += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
+    }
+  }
+  return out;
+}
+
+// filtre guidé : lisse en respectant les contours
+function guided(v, w, h, r, eps) {
+  const mean = boxMean(v, w, h, r), sq = boxMean(v.map(x => x * x), w, h, r);
+  const a = new Float32Array(v.length), b = new Float32Array(v.length);
+  for (let i = 0; i < v.length; i++) {
+    const variance = Math.max(0, sq[i] - mean[i] * mean[i]);
+    a[i] = variance / (variance + eps);
+    b[i] = mean[i] * (1 - a[i]);
+  }
+  const ma = boxMean(a, w, h, r), mb = boxMean(b, w, h, r);
+  return v.map((x, i) => ma[i] * x + mb[i]);
+}
+
+function percentile(values, p) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < values.length; i++) hist[Math.max(0, Math.min(255, values[i] | 0))]++;
+  for (let v = 0, sum = 0; v < 256; v++) { sum += hist[v]; if (sum >= values.length * p) return v; }
+  return 255;
+}
+
+function enhance(source) {
+  const make = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) });
+  const smooth = c => { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; return c; };
+  // travail à la taille d'origine (8 mégapixels au maximum, pour la mémoire des téléphones)
+  const k = Math.min(1, Math.sqrt(8e6 / (source.width * source.height)));
+  const cv = make(source.width * k, source.height * k), ctx = smooth(cv.getContext('2d', { willReadFrequently: true }));
+  ctx.drawImage(source, 0, 0, cv.width, cv.height);
+  const w = cv.width, h = cv.height, n = w * h;
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+
+  let Y = new Float32Array(n), Cb = new Float32Array(n), Cr = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+    Y[i] = 0.299 * r + 0.587 * g + 0.114 * b; Cb[i] = b - Y[i]; Cr[i] = r - Y[i];
+  }
+  // 1. bruit : couleur lissée, luminance lissée hors contours
+  Cb = boxMean(Cb, w, h, 2); Cr = boxMean(Cr, w, h, 2);
+  Y = guided(Y, w, h, 2, 20);
+
+  // 2. balance des blancs, d'après les zones claires et peu colorées
+  const low = percentile(Y, 0.66), high = percentile(Y, 0.975);
+  let sr = 0, sg = 0, sb = 0, count = 0;
+  for (let i = 0; i < n; i += 7) {
+    if (Y[i] < low || Y[i] > high) continue;
+    const r = Y[i] + Cr[i], b = Y[i] + Cb[i], g = (Y[i] - 0.299 * r - 0.114 * b) / 0.587;
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 0.3 * Math.max(r, g, b)) continue;
+    sr += r; sg += g; sb += b; count++;
+  }
+  const gain = v => count > n / 700 ? Math.min(1.3, Math.max(0.78, (sr + sg + sb) / 3 / v)) : 1;
+  const gr = gain(sr), gg = gain(sg), gb = gain(sb);
+
+  // 3. points noir et blanc
+  const black = Math.min(40, percentile(Y, 0.005)), white = Math.max(150, percentile(Y, 0.993));
+  const L = Y.map(v => Math.min(1, Math.max(0, (v - black) / (white - black))));
+
+  // 4. éclairage : on remonte la lumière générale et les ombres, en gardant le relief local
+  const step = Math.max(1, Math.round(Math.max(w, h) / 600));
+  const sw = Math.ceil(w / step), sh = Math.ceil(h / step), tiny = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) tiny[y * sw + x] = L[Math.min(h - 1, y * step) * w + Math.min(w - 1, x * step)];
+  const base = guided(tiny, sw, sh, Math.max(4, Math.round(Math.max(sw, sh) / 30)), 0.01);
+  const bright = percentile(tiny.map(v => v * 255), 0.8) / 255;
+  const gamma = Math.min(1.1, Math.max(0.45, Math.log(0.82) / Math.log(Math.min(0.92, Math.max(0.15, bright)))));
+
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    const fx = Math.min(sw - 1.001, x / step), fy = Math.min(sh - 1.001, y / step), x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0;
+    const j = y0 * sw + x0;
+    const around = (base[j] * (1 - tx) + base[j + 1] * tx) * (1 - ty) + (base[j + sw] * (1 - tx) + base[j + sw + 1] * tx) * ty;
+    let tone = Math.pow(Math.max(0, around), gamma);
+    tone += 0.16 * tone * (1 - tone) * (2 * tone - 1) * 2;            // contraste en S
+    tone *= 1 - 0.3 * Math.max(0, 1 - tone / 0.4);                    // les noirs restent profonds
+    const out = Math.min(1.02, Math.max(0, tone + (L[i] - around) * 1.3)) * 253;
+    const lum = Math.max(8, Y[i]);
+    const ratio = Math.min(3, out / lum);
+    const chroma = Math.min(1.3, Math.max(0.75, Math.sqrt(ratio)));
+    let r = (Y[i] + Cr[i]) * gr, b = (Y[i] + Cb[i]) * gb, g = ((Y[i] - 0.299 * (Y[i] + Cr[i]) - 0.114 * (Y[i] + Cb[i])) / 0.587) * gg;
+    const l = 0.299 * r + 0.587 * g + 0.114 * b;
+    const spread = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    const sat = chroma * (1.04 + 0.16 * Math.min(1, spread * 3) * (1 - Math.min(1, spread)));    // vibrance
+    // blancs propres : la dominante des surfaces claires presque neutres est atténuée (la peau est épargnée)
+    const pale = Math.min(1, Math.max(0, (0.24 - spread) / 0.12)) * Math.min(1, Math.max(0, (out - 120) / 80));
+    const keep = sat * (1 - 0.6 * pale);
+    d[i * 4] = out + (r - l) * keep; d[i * 4 + 1] = out + (g - l) * keep; d[i * 4 + 2] = out + (b - l) * keep;
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // 5. agrandissement (jusqu'à 2 fois) puis netteté
+  const up = Math.max(1, Math.min(2, 3840 / Math.max(w, h), Math.sqrt(8e6 / n)));
+  const big = make(w * up, h * up), bc = smooth(big.getContext('2d', { willReadFrequently: true }));
+  bc.drawImage(cv, 0, 0, big.width, big.height);
+  const full = bc.getImageData(0, 0, big.width, big.height), f = full.data, m = big.width * big.height;
+  const lum = new Float32Array(m);
+  for (let i = 0; i < m; i++) lum[i] = 0.299 * f[i * 4] + 0.587 * f[i * 4 + 1] + 0.114 * f[i * 4 + 2];
+  const soft = boxMean(lum, big.width, big.height, Math.max(1, Math.round(up)));
+  for (let i = 0; i < m; i++) {
+    let detail = lum[i] - soft[i];
+    detail = Math.abs(detail) < 2 ? 0 : Math.max(-24, Math.min(24, detail * 0.9)); // ni grain, ni halos
+    f[i * 4] += detail; f[i * 4 + 1] += detail; f[i * 4 + 2] += detail;
+  }
+  bc.putImageData(full, 0, 0);
+  return big;
+}
