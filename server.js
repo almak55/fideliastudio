@@ -236,17 +236,31 @@ function providerError(label, status, body) {
 }
 function fail(message, status = 400) { const e = new Error(message); e.status = status; return e; }
 
-async function enrich({ request, duration }) {
+const DIRECTOR = `Tu es réalisateur et chef opérateur. Écris un prompt détaillé pour un générateur vidéo, à partir de la demande.
+Réponds en français, en texte simple, avec ces rubriques dans cet ordre, une à trois phrases précises chacune :
+SCÈNE (sujets, décor, moment)
+ACTION (ce qui se passe, seconde par seconde, réaliste pour la durée)
+CAMÉRA (cadrage, objectif, mouvement, profondeur de champ)
+LUMIÈRE ET COULEURS (selon le style demandé)
+SON (ambiance ; pas de narrateur ni de dialogue sauf demande explicite)
+QUALITÉ (rendu photoréaliste, anatomie et visages naturels et identiques du début à la fin, aucun texte ni logo ajouté)
+Respecte la demande : garde ses personnes, lieux et objets, n'en change pas l'histoire. 250 mots au plus.
+Si la demande ne décrit qu'un style ou une qualité d'image, sans aucun sujet, lieu ni action, réponds uniquement : SCENE_MANQUANTE`;
+
+async function enrich({ request, duration, look, aspect }) {
   if (!request || !request.trim()) throw fail('Décrivez la séquence voulue.');
   if (!KEY) return { prompt: request.trim(), note: 'Mode simulation : prompt non enrichi.' };
+  const style = Object.hasOwn(LOOKS, look) ? LOOKS[look] : '';
   const data = await xai('/chat/completions', {
     model: TEXT_MODEL,
     messages: [
-      { role: 'system', content: `Tu es réalisateur de documentaires. Transforme la demande en un seul prompt vidéo de ${Number(duration) || 6} secondes : sujet, décor, lumière, mouvement de caméra, ambiance sonore. Pas de narrateur ni de dialogue sauf demande explicite. Réponds en français, avec le prompt seul.` },
-      { role: 'user', content: request.trim() },
+      { role: 'system', content: DIRECTOR },
+      { role: 'user', content: `Durée : ${Number(duration) || 6} secondes. Format : ${knownAspect(aspect) ? aspect : '16:9'}. Style : ${style || 'libre'}\nDemande : ${request.trim().slice(0, 2000)}` },
     ],
   });
-  return { prompt: data.choices[0].message.content.trim() };
+  const prompt = data.choices[0].message.content.trim();
+  if (prompt.includes('SCENE_MANQUANTE')) return { prompt: '', note: 'Décrivez d’abord la scène (qui, où, quelle action). Le style se choisit dans la liste.' };
+  return { prompt: prompt.slice(0, 3500) };
 }
 
 // rendu ajouté à chaque prompt vidéo ; « chaud » par défaut

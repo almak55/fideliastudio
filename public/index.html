@@ -170,7 +170,7 @@ dialog.full>*{flex:none}
       </div>
       <h3 class="step">1. Le prompt</h3>
       <div class="row"><button class="gold" id="enrich" type="button">Générer le prompt</button></div>
-      <textarea id="prompt" rows="5" placeholder="Le prompt apparaît ici, vous pouvez le modifier." aria-label="Prompt"></textarea>
+      <textarea id="prompt" rows="12" placeholder="Le prompt apparaît ici, vous pouvez le modifier." aria-label="Prompt"></textarea>
       <h3 class="step">2. L’image de départ <small>(facultative)</small></h3>
       <div class="row">
         <button id="fromDevice" type="button">🖼️ Ma galerie</button>
@@ -482,7 +482,7 @@ async function run(btn, msg, fn) {
   btn.disabled = false;
 }
 $('enrich').onclick = () => run($('enrich'), 'msg', async () => {
-  const d = await api('/api/enrichir', { request: $('request').value, duration: $('duration').value });
+  const d = await api('/api/enrichir', { request: $('request').value, duration: $('duration').value, look: $('look').value, aspect: $('aspect').value });
   $('prompt').value = d.prompt; return d.note;
 });
 $('go').onclick = () => run($('go'), 'msg', async () => {
