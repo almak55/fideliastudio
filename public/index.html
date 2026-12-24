@@ -47,6 +47,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
 @media(max-width:600px){.grid.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid.wide>.card>img,.grid.wide>.card>video,.grid.wide>.card>.thumb{height:100px}.grid.wide>.card span{padding:8px}.grid.wide>.card b{font-size:.85rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.grid.wide>.card small{font-size:.72rem}}
 .card>.thumb{display:flex;align-items:center;justify-content:center;font-weight:800;color:#f6d071}
 .card span{display:block;padding:10px 12px}
+.card.pick{position:relative}.card.pick.on{border:3px solid #f6d071}.card .badge{position:absolute;top:6px;left:6px;padding:4px 10px;border-radius:999px;background:#f6d071;color:#17130a;font-style:normal;font-weight:800}
+.mini>img,.mini>.thumb{display:block;width:72px;height:44px;object-fit:cover;border-radius:6px}
 .card b{display:block;margin-bottom:4px}
 .card small{color:#c3c9d8}
 .panel{background:#141926;border:1px solid #3a4256;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;max-width:760px}
@@ -281,7 +283,7 @@ dialog.full>*{flex:none}
     <h1>Montage intelligent</h1>
     <div class="panel">
       <input id="filmTitle" placeholder="Titre du film" aria-label="Titre">
-      <b>Plans disponibles (touchez pour ajouter)</b>
+      <b>Plans disponibles (touchez pour choisir, touchez à nouveau pour retirer)</b>
       <div class="grid" id="sources"></div>
       <b>Votre film, dans l'ordre</b>
       <div id="timeline"></div>
@@ -432,21 +434,45 @@ const filmItem = f => ({
   show() { open(f.title, f.file && el('video', { src: `/montages/${f.file}`, controls: true, playsInline: true }), f.note && el('p', { className: 'msg', textContent: f.note }), f.error && el('p', { className: 'msg', textContent: f.error }),
     el('div', { className: 'row' }, f.file && link(`/montages/${f.file}`, f.file), button('Supprimer', () => remove('/api/montage/supprimer', f.id, 'ce film'), 'danger'))); },
 });
-let timeline = [];
+let timeline = [], montageClips = [];
+const sameClip = a => b => a.kind === b.kind && a.id === b.id && a.name === b.name;
+// les plans choisis sont cochés et portent leur place dans le film
+function renderSources() {
+  $('sources').replaceChildren(...montageClips.map(c => {
+    const place = timeline.findIndex(sameClip(c));
+    const card = el('button', { type: 'button', className: place < 0 ? 'card pick' : 'card pick on', onclick: () => {
+      const i = timeline.findIndex(sameClip(c));
+      if (i < 0) timeline.push(c); else timeline.splice(i, 1);
+      renderTimeline();
+    } }, c.thumb(), el('span', {}, el('small', { textContent: c.label })));
+    card.setAttribute('aria-pressed', place >= 0);
+    if (place >= 0) card.append(el('i', { className: 'badge', textContent: `✓ ${place + 1}` }));
+    return card;
+  }));
+  if (!montageClips.length) $('sources').append(el('span', { className: 'empty', textContent: 'Créez d\'abord des vidéos ou des photos.' }));
+}
 function renderTimeline() {
   const move = (i, d) => { [timeline[i], timeline[i + d]] = [timeline[i + d], timeline[i]]; renderTimeline(); };
   $('timeline').replaceChildren(...timeline.map((c, i) => {
     const up = button('Monter', () => move(i, -1)), down = button('Descendre', () => move(i, 1));
     up.disabled = !i; down.disabled = i === timeline.length - 1;
-    return el('div', { className: 'row', style: 'margin:6px 0' }, el('span', { textContent: `${i + 1}. ${c.label}`, style: 'flex:1 1 200px' }), up, down, button('Retirer', () => { timeline.splice(i, 1); renderTimeline(); }, 'danger'));
+    return el('div', { className: 'row', style: 'margin:6px 0' }, el('span', { className: 'mini' }, c.thumb()), el('span', { textContent: `${i + 1}. ${c.label}`, style: 'flex:1 1 180px' }), up, down, button('Retirer', () => { timeline.splice(i, 1); renderTimeline(); }, 'danger'));
   }));
   if (!timeline.length) $('timeline').append(el('span', { className: 'empty', textContent: 'Aucun plan pour le moment.' }));
+  renderSources();
+}
+// une vidéo issue d'un scénario porte le numéro et le titre de sa séquence
+function videoName(j) {
+  for (const s of state.scripts) {
+    const i = s.scenes.findIndex(x => x.videoId === j.id);
+    if (i >= 0) return `Séquence ${i + 1} · ${short(s.scenes[i].title || s.title, 40)}`;
+  }
+  return 'Vidéo : ' + short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, ''), 40);
 }
 function renderMontage() {
-  const clips = [...state.jobs.filter(j => j.file).map(j => ({ kind: 'video', id: j.id, label: 'Vidéo : ' + short(j.prompt, 40), thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: '▶ Vidéo' }) })),
+  const clips = [...state.jobs.filter(j => j.file).map(j => ({ kind: 'video', id: j.id, label: videoName(j), thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: '▶ Vidéo' }) })),
     ...state.photos.flatMap(p => [p.original, ...p.files.map(f => f.file)].map(name => ({ kind: 'photo', id: p.id, name, label: `Photo ${p.day} (${name.split('.')[0]})`, thumb: () => el('img', { src: `/photos/${p.id}/${name}`, alt: '', loading: 'lazy' }) })))];
-  $('sources').replaceChildren(...clips.map(c => el('button', { type: 'button', className: 'card', onclick: () => { timeline.push(c); renderTimeline(); } }, c.thumb(), el('span', {}, el('small', { textContent: c.label })))));
-  if (!clips.length) $('sources').append(el('span', { className: 'empty', textContent: 'Créez d\'abord des vidéos ou des photos.' }));
+  montageClips = clips;
   for (const [id, items, none] of [['filmVoice', state.voices.filter(v => v.file).map(v => [v.id, short(v.text, 45)]), 'Sans narration'], ['filmMusic', state.songs.filter(m => m.file).map(m => [m.id, m.title]), 'Sans musique']]) {
     const chosen = $(id).value;
     $(id).replaceChildren(el('option', { value: '', textContent: none }), ...items.map(([value, textContent]) => el('option', { value, textContent })));
