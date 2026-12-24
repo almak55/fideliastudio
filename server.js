@@ -270,6 +270,7 @@ async function xai(route, body, timeout = 60000) {
 function providerError(label, status, body) {
   console.error(label, status, String(body).slice(0, 500));
   if (status === 400 && /moderation|safety|content[ _-]?policy/i.test(body)) return new Error(`${label} : refusée par le filtre de contenu du service (code ${status}).`);
+  if (status === 429 && /in progress/i.test(body)) return new Error(`${label} : trop de vidéos en cours pour votre solde xAI. Attendez la fin d’une vidéo ou ajoutez du crédit (code ${status}).`);
   const why = status === 401 || status === 403 ? 'clé refusée' : status === 429 ? 'quota ou crédit épuisé' : status >= 500 ? 'service momentanément indisponible' : 'demande refusée';
   return new Error(`${label} : ${why} (code ${status}).`);
 }
@@ -638,6 +639,7 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   } catch (e) {
     job.status = 'échec'; job.error = e.message;
     if (/code 4\d\d/.test(e.message)) job.cost = 0; // demande refusée : rien à compter
+    if (/code 429/.test(e.message)) job.deleted = true; // simple attente : pas d'échec à garder dans les projets
     save(); throw fail(e.message, 502);
   }
   save(); return job;

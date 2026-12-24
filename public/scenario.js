@@ -122,6 +122,32 @@
     await patchScene(id, i, { videoId: job.id });
   }
 
+  const sleep = seconds => new Promise(r => setTimeout(r, seconds * 1000));
+  // le service vidéo limite le nombre de vidéos en cours selon le solde : on les fait une par une
+  async function makeVideoAndWait(id, i, say) {
+    for (let attempt = 1; ; attempt++) {
+      try { await makeVideo(id, i); break; }
+      catch (e) {
+        if (attempt === 10 || !/vidéos en cours/.test(e.message)) throw e;
+        say(`Séquence ${i + 1} : une vidéo est encore en cours, nouvel essai dans 30 secondes…`);
+        await sleep(30);
+      }
+    }
+    const jobId = scriptOf(id).scenes[i].videoId;
+    for (let n = 0; n < 90; n++) { // 15 minutes au plus
+      await load();
+      const job = state.jobs.find(j => j.id === jobId);
+      if (job?.status !== 'en cours') {
+        if (job?.status === 'échec') throw Object.assign(new Error(job.error || 'échec'), { skip: true });
+        return;
+      }
+      say(`Séquence ${i + 1} : vidéo en cours de création… Gardez l’application ouverte.`);
+      await sleep(10);
+      try { await api('/api/sequence/' + jobId); } catch {} // coupure passagère : on redemandera
+    }
+    throw new Error(`La vidéo ${i + 1} n’est pas terminée : relancez plus tard.`);
+  }
+
   async function batch(id, todo, question, label, step) {
     if (working) return alert('Une génération est déjà en cours.');
     if (!todo.length) return alert('Rien à générer : tout est déjà fait.');
@@ -132,11 +158,11 @@
     try {
       for (const i of todo) {
         say(`${label} ${done + refused.length + 1} sur ${todo.length}… Gardez l’application ouverte.`);
-        try { await step(i); done++; }
-        catch (e) { if (!/filtre de contenu/.test(e.message)) throw e; refused.push(i + 1); } // un refus n'arrête pas les autres
+        try { await step(i, say); done++; }
+        catch (e) { if (!e.skip && !/filtre de contenu/.test(e.message)) throw e; refused.push(i + 1); } // un refus n'arrête pas les autres
         if ($('detail').open) showScript(id);
       }
-      say(refused.length ? `${label} : ${done} sur ${todo.length}. Refus du filtre de contenu pour la séquence ${refused.join(', ')} : adoucissez son prompt ou choisissez une image dans « Ma galerie ».` : `${label} : ${done} sur ${todo.length}, terminé.`);
+      say(refused.length ? `${label} : ${done} sur ${todo.length}. Refus du service pour la séquence ${refused.join(', ')} : adoucissez son prompt ou choisissez une image dans « Ma galerie ».` : `${label} : ${done} sur ${todo.length}, terminé.`);
     } catch (e) { say(`Arrêt après ${done} sur ${todo.length} : ${e.message}`); }
     working = false;
   }
@@ -165,7 +191,7 @@
         button('1. Créer toutes les images manquantes', () => batch(id, missingImages,
           `Créer ${missingImages.length} image(s) pour environ ${(missingImages.length * state.imagePrice).toFixed(2)} $ au maximum ?`, 'Image', i => makeImage(id, i)), 'gold'),
         button('2. Générer toutes les vidéos', () => batch(id, missingVideos.filter(i => s.scenes[i].prompt),
-          `Générer ${missingVideos.length} vidéo(s) pour environ ${(missingVideos.length * videoCost({ resolution: s.resolution || '720p' })).toFixed(2)} $ ?` + (missingImages.length ? ` ${missingImages.length} séquence(s) n’ont pas d’image.` : ''), 'Vidéo', i => makeVideo(id, i)), 'gold'),
+          `Générer ${missingVideos.length} vidéo(s) pour environ ${(missingVideos.length * videoCost({ resolution: s.resolution || '720p' })).toFixed(2)} $ ?` + (missingImages.length ? ` ${missingImages.length} séquence(s) n’ont pas d’image.` : ''), 'Vidéo', (i, say) => makeVideoAndWait(id, i, say)), 'gold'),
         button('3. Assembler le film', () => {
           if (!ready.length) return alert('Aucune vidéo prête pour le moment.');
           timeline = ready.map((j, i) => ({ kind: 'video', id: j.id, label: `Séquence ${i + 1}`, thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '' }) : el('span', { className: 'thumb', textContent: '▶' }) }));
