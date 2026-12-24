@@ -38,6 +38,22 @@ function guided(v, w, h, r, eps) {
   return v.map((x, i) => ma[i] * x + mb[i]);
 }
 
+// médiane 3 × 3 : retire les points isolés que le lissage laisserait passer
+function median3(v, w, h) {
+  const out = Float32Array.from(v), a = new Float32Array(9);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    for (let k = 0; k < 9; k++) {
+      const value = v[i + ((k / 3 | 0) - 1) * w + (k % 3) - 1];
+      let j = k - 1;
+      while (j >= 0 && a[j] > value) { a[j + 1] = a[j]; j--; }
+      a[j + 1] = value;
+    }
+    out[i] = a[4];
+  }
+  return out;
+}
+
 function percentile(values, p) {
   const hist = new Uint32Array(256);
   for (let i = 0; i < values.length; i++) hist[Math.max(0, Math.min(255, values[i] | 0))]++;
@@ -65,9 +81,15 @@ function enhance(source) {
   for (let i = 0; i < n; i += 11) gaps.push(Math.abs(Y[i] - flat[i]) * 20);
   const noise = percentile(gaps, 0.5) / 20;                  // grain typique, hors contours
   const grain = Math.min(1, Math.max(0, (noise - 0.8) / 3));
-  const colorRadius = 2 + Math.round(4 * grain);
+  const colorRadius = 2 + Math.round(6 * grain);
   Cb = boxMean(Cb, w, h, colorRadius); Cr = boxMean(Cr, w, h, colorRadius);
-  Y = guided(Y, w, h, 2, 20 + 260 * grain);
+  // lissage qui respecte les contours : d'autant plus fort que la photo a du grain
+  if (grain > 0.05) {
+    const m = median3(Y, w, h);
+    Y = Y.map((v, i) => Math.abs(m[i] - v) < 30 ? m[i] : v);
+    const strength = 8 + 26 * grain;
+    Y = guided(Y, w, h, 3, strength * strength);
+  } else Y = guided(Y, w, h, 2, 20);
 
   // 2. balance des blancs, d'après les zones claires et peu colorées
   const low = percentile(Y, 0.66), high = percentile(Y, 0.975);
@@ -126,7 +148,9 @@ function enhance(source) {
   const soft = boxMean(lum, big.width, big.height, Math.max(1, Math.round(up)));
   for (let i = 0; i < m; i++) {
     let detail = lum[i] - soft[i];
-    detail = Math.abs(detail) < 2 + 3 * grain ? 0 : Math.max(-24, Math.min(24, detail * (0.9 - 0.35 * grain))); // ni grain, ni halos
+    // la netteté ne s'applique qu'aux vrais contours, pour ne pas faire ressortir le grain
+    const edge = Math.min(1, Math.max(0, (Math.abs(detail) - 3 - 6 * grain) / 6));
+    detail = Math.max(-24, Math.min(24, detail * 0.9 * edge)); // ni grain, ni halos
     f[i * 4] += detail; f[i * 4 + 1] += detail; f[i * 4 + 2] += detail;
   }
   bc.putImageData(full, 0, 0);
