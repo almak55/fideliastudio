@@ -250,13 +250,19 @@ const cost = (duration, resolution, hasImage) =>
   Math.round((duration * RATES[resolution] + (hasImage ? IMAGE_FEE : 0)) * 100) / 100;
 
 async function xai(route, body, timeout = 60000) {
-  const r = await fetch(BASE + route, {
-    method: body ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(timeout),
-  });
-  const text = await r.text();
+  let r, text;
+  try {
+    r = await fetch(BASE + route, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(timeout),
+    });
+    text = await r.text();
+  } catch (e) {
+    if (e.name === 'TimeoutError') throw fail('Le service a mis trop de temps à répondre, réessayez.', 504);
+    throw e;
+  }
   if (!r.ok) throw providerError('Génération', r.status, text);
   return JSON.parse(text);
 }
@@ -332,7 +338,8 @@ function parseJson(t) {
 }
 async function askJson(system, user) {
   for (let attempt = 1; ; attempt++) {
-    const data = await xai('/chat/completions', { model: TEXT_MODEL, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }, 240000);
+    const data = await xai('/chat/completions', { model: TEXT_MODEL, reasoning_effort: 'low', response_format: { type: 'json_object' }, // réflexion courte : par défaut le modèle peut mettre plusieurs minutes
+       messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }, 240000);
     try { return parseJson(data.choices[0].message.content); }
     catch {
       console.error('Texte illisible', data.choices?.[0]?.finish_reason, String(data.choices?.[0]?.message?.content).slice(0, 300));
@@ -360,29 +367,37 @@ const findScript = id => scripts.list.find(x => x.id === id && !x.deleted) || ((
 
 async function detailScript({ id }) {
   const item = findScript(id);
-  const todo = item.scenes.map((x, i) => [x, i]).filter(([x]) => !x.prompt).slice(0, 3); // par petits lots : réponses plus courtes et plus sûres
-  if (!todo.length) return item;
+  const todo = item.scenes.map((x, i) => [x, i]).filter(([x]) => !x.prompt).slice(0, 3);
+  // une demande par séquence, trois en même temps : réponses courtes, et chaque réussite est gardée
+  const results = await Promise.allSettled(todo.map(([x, i]) => writePrompt(item, x, i)));
+  scripts.save();
+  const failed = results.find(r => r.status === 'rejected');
+  if (failed && results.every(r => r.status === 'rejected')) throw failed.reason;
+  return item;
+}
+
+async function writePrompt(item, x, i) {
   const system = `${DIRECTOR}
 
-Ici tu écris ${todo.length} prompts, un par séquence de 10 secondes. Chaque prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis à chaque fois l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Quand une image est jointe pour une séquence, elle est la première image de sa vidéo : décris les personnes, les vêtements et le décor tels qu'ils y apparaissent (ils priment sur l'univers) et fais partir l'action de là. Réponds uniquement en JSON : {"prompts":["",""]}`;
-  const text = `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquences à écrire :\n${todo.map(([x, i]) => `${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})${x.dialogues ? ` Répliques, à recopier mot pour mot : ${x.dialogues}` : ''}`).join('\n')}`;
-  // les images déjà choisies sont montrées au rédacteur pour que chaque prompt leur corresponde
-  const pictures = todo.flatMap(([x, i]) => {
-    const file = x.image && path.join(PHOTOS, ...x.image.split('/').slice(2));
-    if (!file || !fs.existsSync(file)) return [];
+Ici tu écris 1 prompt, pour la séquence ${i + 1} sur ${item.scenes.length}, de 10 secondes. Le prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Quand une image est jointe, elle est la première image de la vidéo : décris les personnes, les vêtements et le décor tels qu'ils y apparaissent (ils priment sur l'univers) et fais partir l'action de là. Réponds uniquement en JSON : {"prompts":[""]}`;
+  const text = `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquence à écrire :\n${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})${x.dialogues ? ` Répliques, à recopier mot pour mot : ${x.dialogues}` : ''}`;
+  // l'image déjà choisie est montrée au rédacteur pour que le prompt lui corresponde
+  const file = x.image && path.join(PHOTOS, ...x.image.split('/').slice(2));
+  let pictures = null;
+  if (file && fs.existsSync(file)) {
     const mime = file.endsWith('.png') ? 'png' : file.endsWith('.webp') ? 'webp' : 'jpeg';
-    return [{ type: 'text', text: `Image de la séquence ${i + 1} :` }, { type: 'image_url', image_url: { url: `data:image/${mime};base64,${fs.readFileSync(file, 'base64')}`, detail: 'high' } }];
-  });
+    pictures = [{ type: 'text', text }, { type: 'image_url', image_url: { url: `data:image/${mime};base64,${fs.readFileSync(file, 'base64')}`, detail: 'high' } }];
+  }
   let out;
-  try { out = await askJson(system, pictures.length ? [{ type: 'text', text }, ...pictures] : text); }
+  try { out = await askJson(system, pictures || text); }
   catch (e) {
-    if (!pictures.length || e.status === 502) throw e; // 502 : réponse illisible, les images n'y sont pour rien
-    out = await askJson(system, text); // le service n'a pas lu les images : prompts écrits sans elles, et signalés
+    if (!pictures || e.status) throw e; // réponse illisible ou trop lente : l'image n'y est pour rien
+    out = await askJson(system, text); // le service n'a pas lu l'image : prompt écrit sans elle, et signalé
     item.blind = true;
   }
-  if (!Array.isArray(out.prompts) || out.prompts.length < todo.length) throw fail('Prompts incomplets, réessayez.', 502);
-  todo.forEach(([x], n) => { x.prompt = String(out.prompts[n] || '').trim().slice(0, 3000); });
-  scripts.save(); return item;
+  const prompt = String(out.prompts?.[0] || '').trim().slice(0, 3000);
+  if (!prompt) throw fail('Prompts incomplets, réessayez.', 502);
+  x.prompt = prompt;
 }
 
 // retouche d'une séquence : texte, image de départ choisie, vidéo créée
