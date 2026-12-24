@@ -423,8 +423,12 @@ async function speak({ text, voice, speed = 1, pitch = 'normale', tone = 'normal
   text = String(text || '').trim();
   if (!text) throw fail('Texte vide.');
   if (text.length > 15000) throw fail('15 000 caractères maximum.');
-  if (!VOICES.includes(voice)) throw fail('Voix inconnue.');
   speed = Number(speed);
+  if (String(voice).startsWith('el:')) {
+    if (!SPEEDS.includes(speed)) throw fail('Réglage de voix inconnu.');
+    return speakClone({ text, id: voice.slice(3), speed });
+  }
+  if (!VOICES.includes(voice)) throw fail('Voix inconnue.');
   if (!SPEEDS.includes(speed) || !Object.hasOwn(PITCHES, pitch) || !Object.hasOwn(TONES, tone) || !LANGUAGES.includes(language)) throw fail('Réglage de voix inconnu.');
   if (!KEY) throw fail('Clé Grok absente : voix impossible.');
   const spoken = [PITCHES[pitch], TONES[tone]].filter(Boolean).reduce((t, tag) => `<${tag}>${t}</${tag}>`, text);
@@ -450,19 +454,90 @@ const isAudio = b => ['ID3', 'OggS', 'fLaC', '#!AMR'].some(m => b.subarray(0, m.
   || b.subarray(4, 8).toString() === 'ftyp' || b.readUInt32BE(0) === 0x1a45dfa3
   || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0);
 
-async function importVoice({ audio, name }) {
+// transforme un son reçu du navigateur en MP3 ; refuse tout ce qui n'est pas un vrai fichier audio
+async function toMp3(audio, out, seconds) {
   if (!HAS_FFMPEG) throw fail('Outil audio (ffmpeg) absent du serveur.');
   const data = String(audio || '').match(/^data:[^,]*;base64,(.+)$/s);
   const bytes = data && Buffer.from(data[1], 'base64');
   if (!bytes || bytes.length < 12 || !isAudio(bytes)) throw fail('Fichier audio non reconnu (MP3, M4A, WAV, OGG, OPUS, WEBM).');
-  const id = Date.now().toString(36), file = `voix-${id}.mp3`;
-  const source = path.join(voiceStore.folder, `source-${id}`), out = path.join(voiceStore.folder, file);
+  const source = out + '.source';
   fs.writeFileSync(source, bytes);
-  try { await ffmpeg(['-i', source, '-vn', '-t', '900', '-ar', '44100', '-b:a', '128k', out]); }
+  try { await ffmpeg(['-i', source, '-vn', '-t', String(seconds), '-ar', '44100', '-b:a', '128k', out]); }
   catch (e) { fs.rmSync(out, { force: true }); throw fail('Cet enregistrement n’a pas pu être lu.'); }
   finally { fs.rmSync(source, { force: true }); }
+}
+
+async function importVoice({ audio, name }) {
+  const id = Date.now().toString(36), file = `voix-${id}.mp3`;
+  await toMp3(audio, path.join(voiceStore.folder, file), 900);
   const item = { id, day: today(), text: clean(name, 80) || 'Note vocale', voice: 'personnelle', cost: 0, file };
   voices.unshift(item); voiceStore.save(); return item;
+}
+
+// voix clonées (ElevenLabs) : la vôtre, ou celle d'une personne qui a donné son accord
+const ELEVEN_KEY = process.env.ELEVENLABS_API_KEY || '';
+const ELEVEN_URL = process.env.ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io';
+const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2';
+const ELEVEN_RATE = 0.0002; // $ par caractère : abonnement de 6 $ pour 30 000 crédits
+
+async function eleven(route, options = {}) {
+  if (!ELEVEN_KEY) throw fail('Voix clonées non configurées (clé absente).');
+  let r;
+  try { r = await fetch(ELEVEN_URL + route, { ...options, headers: { 'xi-api-key': ELEVEN_KEY, ...options.headers }, signal: AbortSignal.timeout(180000) }); }
+  catch (e) { throw fail(e.name === 'TimeoutError' ? 'Le service de voix a mis trop de temps à répondre.' : 'Service de voix injoignable, réessayez.', 502); }
+  if (r.ok) return r;
+  const body = await r.text(); console.error('ElevenLabs', r.status, body.slice(0, 500));
+  let detail = '';
+  try { const d = JSON.parse(body).detail; detail = String(d?.message || d?.status || (typeof d === 'string' ? d : '')).slice(0, 200); } catch {}
+  const e = fail(`Voix clonées : demande refusée (code ${r.status})${detail ? ' : ' + detail : ''}`, 502);
+  e.upstream = r.status; throw e;
+}
+
+async function listClones() {
+  if (!ELEVEN_KEY) return { ready: false, voices: [] };
+  const data = await (await eleven('/v2/voices?page_size=100&category=cloned')).json();
+  return { ready: true, voices: (data.voices || []).map(v => ({ id: v.voice_id, name: String(v.name || 'Sans nom') })) };
+}
+const findClone = async id => (await listClones()).voices.find(v => v.id === id) || (() => { throw fail('Voix clonée introuvable.', 404); })();
+
+async function cloneVoice({ name, audio, consent }) {
+  name = clean(name, 60);
+  if (!name) throw fail('Donnez un nom à cette voix.');
+  if (consent !== true) throw fail('Confirmez que cette voix est la vôtre, ou que vous avez l’accord de la personne.');
+  if (!ELEVEN_KEY) throw fail('Voix clonées non configurées (clé absente).');
+  const sample = path.join(voiceStore.folder, `echantillon-${Date.now().toString(36)}.mp3`);
+  await toMp3(audio, sample, 180); // au-delà de 3 minutes, le clonage n'y gagne rien
+  try {
+    if ((await probe(sample)).duration < 30) throw fail('Échantillon trop court : parlez au moins 30 secondes, idéalement 1 à 2 minutes.');
+    const form = new FormData();
+    form.append('name', name);
+    form.append('files', new Blob([fs.readFileSync(sample)], { type: 'audio/mpeg' }), 'echantillon.mp3');
+    const out = await (await eleven('/v1/voices/add', { method: 'POST', body: form })).json();
+    return { id: out.voice_id, name, verification: !!out.requires_verification };
+  } finally { fs.rmSync(sample, { force: true }); } // l'échantillon n'est pas gardé sur notre serveur
+}
+
+async function deleteClone({ id }) {
+  await findClone(id); // seulement une voix clonée de la liste
+  await eleven('/v1/voices/' + encodeURIComponent(id), { method: 'DELETE' });
+  return { ok: true };
+}
+
+async function speakClone({ text, id, speed }) {
+  if (text.length > 10000) throw fail('10 000 caractères maximum avec une voix clonée.');
+  const clone = await findClone(id);
+  const price = Math.round(text.length * ELEVEN_RATE * 10000) / 10000;
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
+  const item = { id: Date.now().toString(36), day: today(), text, voice: clone.name, cost: price };
+  voices.unshift(item); voiceStore.save(); // réservé avant l'appel pour que le plafond tienne
+  try {
+    const r = await eleven(`/v1/text-to-speech/${encodeURIComponent(id)}?output_format=mp3_44100_128`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, model_id: ELEVEN_MODEL, ...(speed !== 1 && { voice_settings: { speed } }) }) });
+    const bytes = Buffer.from(await r.arrayBuffer());
+    item.file = `voix-${item.id}.mp3`;
+    fs.writeFileSync(path.join(voiceStore.folder, item.file), bytes);
+  } catch (e) { item.deleted = true; if (e.upstream >= 400 && e.upstream < 500) item.cost = 0; voiceStore.save(); throw e; }
+  voiceStore.save(); return item;
 }
 
 // musique (Lyria, via la clé Gemini)
@@ -834,6 +909,8 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/scenario/sequence') return send(200, updateScene(body));
       if (url.pathname === '/api/voix') return send(200, await speak(body));
       if (url.pathname === '/api/voix/importer') return send(200, await importVoice(body));
+      if (url.pathname === '/api/voix/cloner') return send(200, await cloneVoice(body));
+      if (url.pathname === '/api/voix/clone/supprimer') return send(200, await deleteClone(body));
       if (url.pathname === '/api/paroles') return send(200, await writeLyrics(body));
       if (url.pathname === '/api/musique') return send(200, newSong(body));
       if (url.pathname === '/api/montage') return send(200, newFilm(body));
@@ -842,7 +919,8 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));

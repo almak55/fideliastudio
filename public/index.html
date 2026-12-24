@@ -231,7 +231,7 @@ dialog.full>*{flex:none}
     <div class="panel">
       <textarea id="voiceText" rows="7" maxlength="15000" placeholder="Collez la narration complète : la même voix lira tout le texte." aria-label="Narration"></textarea>
       <div class="row">
-        <label>Voix <select id="voice"><option value="leo">Leo · homme, autoritaire</option><option value="rex">Rex · homme, assuré</option><option value="sal">Sal · neutre, posée</option><option value="ara">Ara · femme, chaleureuse</option><option value="eve">Eve · femme, dynamique</option></select></label>
+        <label>Voix <select id="voice"><option value="leo">Leo · homme, autoritaire</option><option value="rex">Rex · homme, assuré</option><option value="sal">Sal · neutre, posée</option><option value="ara">Ara · femme, chaleureuse</option><option value="eve">Eve · femme, dynamique</option><optgroup label="Mes voix clonées" id="clones"></optgroup></select></label>
         <label>Langue <select id="vLanguage"><option value="fr">Français</option><option value="en">Anglais</option><option value="es-ES">Espagnol</option><option value="pt-PT">Portugais</option><option value="auto">Automatique</option></select></label>
         <label>Rythme <select id="vSpeed"><option value="0.7">Très lent</option><option value="0.85">Lent</option><option value="1" selected>Normal</option><option value="1.2">Rapide</option></select></label>
         <label>Hauteur <select id="vPitch"><option value="normale">Normale</option><option value="grave">Plus grave</option><option value="aigue">Plus aiguë</option></select></label>
@@ -248,6 +248,21 @@ dialog.full>*{flex:none}
         <input type="file" id="voiceFile" accept="audio/*,.opus,.ogg,.m4a" hidden>
       </div>
       <p class="msg" id="recordMsg"></p>
+    </div>
+    <div class="panel">
+      <b>Cloner une voix (votre timbre)</b>
+      <p class="hint">Enregistrez ou importez 1 à 2 minutes de parole claire, seul, dans un lieu calme. L'échantillon est envoyé au service de clonage.</p>
+      <input id="cloneName" maxlength="60" placeholder="Nom de la voix (ex. Alain)" aria-label="Nom de la voix">
+      <div class="row">
+        <button type="button" id="cloneRecord">🎙️ Enregistrer l'échantillon</button>
+        <button type="button" id="cloneImport">📁 Importer l'échantillon</button>
+        <input type="file" id="cloneFile" accept="audio/*,.opus,.ogg,.m4a" hidden>
+      </div>
+      <audio id="clonePlayer" controls hidden></audio>
+      <label class="check"><input type="checkbox" id="cloneConsent"> C'est ma voix, ou j'ai l'accord écrit de la personne.</label>
+      <button class="gold" type="button" id="cloneCreate">Créer la voix clonée</button>
+      <p class="msg" id="cloneMsg"></p>
+      <div id="cloneList"></div>
     </div>
     <h2>Mes narrations</h2><div class="grid wide" id="voices"></div>
   </section>
@@ -378,6 +393,7 @@ function go(name) {
   for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.nav === name);
   if (location.hash !== '#' + name) history[location.hash ? 'pushState' : 'replaceState'](null, '', '#' + name); // le bouton retour revient à la page précédente
   document.body.classList.remove('open'); scrollTo(0, 0); render();
+  if (name === 'voix') loadClones();
 }
 for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
 $('menu').onclick = () => document.body.classList.toggle('open');
@@ -508,7 +524,8 @@ function price() {
   if (!state) return 0;
   return Math.round((Number($('duration').value) * state.rates[$('resolution').value] + (image ? state.imageFee : 0)) * 100) / 100;
 }
-const voicePrice = () => $('voiceText').value.trim().length * (state?.voiceRate || 0);
+const cloned = () => $('voice').value.startsWith('el:');
+const voicePrice = () => $('voiceText').value.trim().length * ((cloned() ? state?.cloneRate : state?.voiceRate) || 0);
 function render() {
   if (!state) return;
   $('budget').textContent = `Budget du jour : ${state.spent.toFixed(2)} $ / ${state.cap} $` + (state.simulation ? ' · simulation' : '');
@@ -552,29 +569,71 @@ $('speak').onclick = () => run($('speak'), 'voiceMsg', async () => {
     pitch: $('vPitch').value, tone: $('vTone').value, language: $('vLanguage').value });
   await load(); return 'Narration prête.';
 });
+const audioData = blob => new Promise((resolve, reject) => {
+  if (blob.size > 10e6) return reject(new Error('Enregistrement trop long (10 Mo au plus).'));
+  const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Lecture impossible.')); r.readAsDataURL(blob);
+});
 const sendVoice = (blob, name) => run($('importVoice'), 'recordMsg', async () => {
-  if (blob.size > 10e6) throw new Error('Enregistrement trop long (10 Mo au plus).');
-  const audio = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Lecture impossible.')); r.readAsDataURL(blob); });
+  const audio = await audioData(blob);
   await api('/api/voix/importer', { audio, name });
   await load(); return 'Narration ajoutée : écoutez-la dans « Mes narrations ».';
 });
 $('importVoice').onclick = () => $('voiceFile').click();
 $('voiceFile').onchange = () => { const f = $('voiceFile').files[0]; if (f) sendVoice(f, f.name.replace(/\.[a-z0-9]+$/i, '')); $('voiceFile').value = ''; };
+// un seul enregistrement à la fois, pour la narration comme pour l'échantillon à cloner
 let recorder;
-$('record').onclick = async () => {
-  if (recorder?.state === 'recording') return recorder.stop();
+async function record(btn, label, msg, done) {
+  if (recorder?.state === 'recording') return recorder.button === btn ? recorder.stop() : undefined;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true }), chunks = [];
-    recorder = new MediaRecorder(stream);
-    recorder.ondataavailable = e => chunks.push(e.data);
-    recorder.onstop = () => {
-      stream.getTracks().forEach(t => t.stop()); $('record').textContent = '🎙️ Enregistrer';
-      sendVoice(new Blob(chunks, { type: recorder.mimeType }), `Enregistrement du ${new Date().toLocaleString('fr-FR')}`);
+    const current = recorder = new MediaRecorder(stream);
+    current.button = btn;
+    current.ondataavailable = e => chunks.push(e.data);
+    current.onstop = () => {
+      stream.getTracks().forEach(t => t.stop()); btn.textContent = label;
+      done(new Blob(chunks, { type: current.mimeType }));
     };
-    recorder.start(); $('record').textContent = '⏹️ Arrêter et garder';
-    $('recordMsg').textContent = 'Enregistrement en cours… parlez.';
-  } catch { $('recordMsg').textContent = 'Micro indisponible : autorisez son accès, ou importez une note vocale.'; }
-};
+    current.start(); btn.textContent = '⏹️ Arrêter et garder';
+    $(msg).textContent = 'Enregistrement en cours… parlez.';
+  } catch { $(msg).textContent = 'Micro indisponible : autorisez son accès, ou importez un fichier.'; }
+}
+$('record').onclick = () => record($('record'), '🎙️ Enregistrer', 'recordMsg', blob => sendVoice(blob, `Enregistrement du ${new Date().toLocaleString('fr-FR')}`));
+
+let sample = null; // échantillon en attente de clonage
+function keepSample(blob) {
+  sample = blob; URL.revokeObjectURL($('clonePlayer').src);
+  $('clonePlayer').src = URL.createObjectURL(blob); $('clonePlayer').hidden = false;
+  $('cloneMsg').textContent = 'Échantillon prêt : réécoutez-le, cochez la case, puis créez la voix.';
+}
+$('cloneRecord').onclick = () => record($('cloneRecord'), '🎙️ Enregistrer l’échantillon', 'cloneMsg', keepSample);
+$('cloneImport').onclick = () => $('cloneFile').click();
+$('cloneFile').onchange = () => { const f = $('cloneFile').files[0]; if (f) keepSample(f); $('cloneFile').value = ''; };
+async function loadClones() {
+  let data;
+  try { data = await api('/api/voix/clones'); }
+  catch (e) { $('cloneMsg').textContent = e.message; return; }
+  const chosen = $('voice').value;
+  $('clones').replaceChildren(...data.voices.map(v => el('option', { value: 'el:' + v.id, textContent: v.name })));
+  if (chosen) $('voice').value = chosen;
+  if (!$('voice').value) $('voice').value = 'leo';
+  $('cloneList').replaceChildren(...data.voices.map(v => el('div', { className: 'row', style: 'margin:6px 0' }, el('span', { textContent: v.name, style: 'flex:1' }),
+    button('Supprimer', async () => {
+      if (!confirm(`Supprimer définitivement la voix « ${v.name} » ?`)) return;
+      try { await api('/api/voix/clone/supprimer', { id: v.id }); await loadClones(); } catch (e) { $('cloneMsg').textContent = e.message; }
+    }, 'danger'))));
+  if (!data.ready) $('cloneMsg').textContent = 'Clonage non configuré : ajoutez la clé sur le serveur.';
+  voiceChoice();
+}
+// hauteur, ton et langue ne concernent que les voix de série
+function voiceChoice() { for (const id of ['vLanguage', 'vPitch', 'vTone']) $(id).disabled = cloned(); if (state) render(); }
+$('voice').onchange = voiceChoice;
+$('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
+  if (!sample) throw new Error('Enregistrez ou importez d’abord un échantillon.');
+  const v = await api('/api/voix/cloner', { name: $('cloneName').value, audio: await audioData(sample), consent: $('cloneConsent').checked });
+  sample = null; $('clonePlayer').hidden = true; $('cloneConsent').checked = false;
+  await loadClones(); $('voice').value = 'el:' + v.id; voiceChoice();
+  return v.verification ? 'Voix créée : ElevenLabs demande une vérification sur son site avant de l’utiliser.' : `Voix « ${v.name} » créée et sélectionnée.`;
+});
 $('voiceText').oninput = () => render();
 $('versions').onchange = render;
 const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value, language: $('language').value,
