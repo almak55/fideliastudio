@@ -276,32 +276,33 @@ dialog.full>*{flex:none}
   <section data-view="musique" hidden>
     <h1>Musique &amp; Sons</h1>
     <div class="panel">
-      <b>1. Texte</b>
-      <select id="textSource" aria-label="Qui écrit le texte"><option value="ia">L'IA écrit tout le texte</option><option value="moi">J'écris mon texte</option></select>
-      <input id="theme" placeholder="Thème : le fleuve Congo au lever du jour" aria-label="Thème">
-      <div class="row">
-        <select id="genre" aria-label="Genre"><option>rumba congolaise</option><option>soukous</option><option>ndombolo</option><option>gospel</option><option>afrobeat</option><option>zouk</option><option>reggae</option><option>R&amp;B</option><option>pop</option><option>rap</option><option>slam</option><option>jazz</option><option>musique de film orchestrale</option><option>ambiance documentaire</option></select>
-        <select id="language" aria-label="Langue" class="sung"><option>français</option><option>lingala</option><option>français et lingala</option><option>anglais</option></select>
-        <select id="occasion" aria-label="Occasion"><option value="">Occasion : libre</option><option>anniversaire</option><option>mariage</option><option>hommage</option><option>louange</option><option>publicité</option><option>générique de film</option></select>
-      </div>
-      <div class="sung"><button type="button" id="writeLyrics">Écrire le texte maintenant</button></div>
-      <textarea id="lyrics" class="sung" rows="8" maxlength="4000" placeholder="Laissez vide : l'IA écrit le texte à la création" aria-label="Texte de la chanson"></textarea>
-      <b>2. Interprétation</b>
+      <b>1. Réglages</b>
+      <label for="songDuration">Durée de la chanson (5 minutes maximum)</label>
+      <select id="songDuration"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3" selected>3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes</option></select>
       <div class="row">
         <select id="singer" aria-label="Voix"><option value="homme">Voix d'homme</option><option value="femme">Voix de femme</option><option value="duo">Duo homme et femme</option><option value="duo-hommes">Duo d'hommes</option><option value="duo-femmes">Duo de femmes</option><option value="choeur">Chœur</option><option value="soliste-choeur">Soliste et chœur</option><option value="instrumental">Instrumental (sans voix)</option></select>
         <select id="performance" aria-label="Chantée ou parlée" class="sung"><option value="chantee">Chantée</option><option value="parlee">Parlée</option><option value="mixte">Parlée et chantée</option></select>
         <select id="timbre" aria-label="Timbre de voix" class="sung"><option value="">Timbre : naturel</option><option>grave</option><option>aiguë</option><option>douce</option><option>puissante</option><option>rauque</option><option>soul</option></select>
       </div>
       <label class="check sung"><input type="checkbox" id="backing"> Ajouter des chœurs d'accompagnement</label>
-      <b>3. Musique</b>
+      <div class="row">
+        <select id="genre" aria-label="Genre"><option>rumba congolaise</option><option>soukous</option><option>ndombolo</option><option>gospel</option><option>afrobeat</option><option>zouk</option><option>reggae</option><option>R&amp;B</option><option>pop</option><option>rap</option><option>slam</option><option>jazz</option><option>musique de film orchestrale</option><option>ambiance documentaire</option></select>
+        <select id="language" aria-label="Langue" class="sung"><option>français</option><option>lingala</option><option>français et lingala</option><option>anglais</option></select>
+        <select id="occasion" aria-label="Occasion"><option value="">Occasion : libre</option><option>anniversaire</option><option>mariage</option><option>hommage</option><option>louange</option><option>publicité</option><option>générique de film</option></select>
+      </div>
       <div class="row">
         <select id="mood" aria-label="Ambiance"><option>joyeuse</option><option>émouvante</option><option>épique</option><option>calme</option><option>mystérieuse</option><option>solennelle</option><option>romantique</option><option>dansante</option></select>
         <select id="tempo" aria-label="Tempo"><option>lent</option><option selected>modéré</option><option>rapide</option></select>
-        <select id="songDuration" aria-label="Durée"><option value="">Durée : libre</option><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3">3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes (maximum)</option></select>
         <select id="versions" aria-label="Versions"><option value="2">2 versions</option><option value="1">1 version</option></select>
       </div>
       <input id="instruments" placeholder="Instruments (facultatif) : guitare, sanza, cordes" aria-label="Instruments">
-      <div class="row"><button class="gold" type="button" id="compose">4. Créer la chanson</button><span id="musicPrice"></span></div>
+      <b>2. Texte</b>
+      <select id="textSource" aria-label="Qui écrit le texte"><option value="ia">L'IA écrit tout le texte</option><option value="moi">J'écris mon texte</option></select>
+      <input id="theme" placeholder="Thème : le fleuve Congo au lever du jour" aria-label="Thème">
+      <div class="sung"><button type="button" id="writeLyrics">Écrire le texte maintenant</button></div>
+      <textarea id="lyrics" class="sung" rows="8" maxlength="4000" placeholder="Laissez vide : l'IA écrit le texte à la création" aria-label="Texte de la chanson"></textarea>
+      <small id="textHint" class="sung"></small>
+      <div class="row"><button class="gold" type="button" id="compose">3. Créer la chanson</button><span id="musicPrice"></span></div>
       <p class="msg" id="musicMsg"></p>
     </div>
     <h2>Mes musiques</h2><div class="grid wide" id="songs"></div>
@@ -664,11 +665,24 @@ const songChoice = () => {
   $('writeLyrics').parentElement.hidden = instrumental || mine;
   $('lyrics').placeholder = mine ? 'Écrivez ou collez votre texte ici' : "Laissez vide : l'IA écrit le texte à la création";
 };
-$('textSource').onchange = $('singer').onchange = songChoice;
-$('writeLyrics').onclick = () => run($('writeLyrics'), 'musicMsg', async () => { $('lyrics').value = (await api('/api/paroles', songFields())).lyrics; });
+// le texte dépend des réglages : on signale un texte écrit avant qu'ils changent
+const TEXT_LINES = { 1: '10 à 12', 2: '20 à 24', 3: '30 à 36', 4: '40 à 46', 5: '48 à 56' };
+const textSettings = () => ['songDuration', 'singer', 'performance', 'genre', 'language', 'occasion', 'mood'].map(id => $(id).value).join('|');
+let writtenFor = '';
+const staleText = () => $('textSource').value === 'ia' && $('singer').value !== 'instrumental' && !!writtenFor && !!$('lyrics').value.trim() && writtenFor !== textSettings();
+const textHint = () => {
+  $('textHint').textContent = staleText() ? 'Les réglages ont changé : appuyez sur « Écrire le texte maintenant » pour adapter le texte.'
+    : `Pour ${$('songDuration').value} minute${$('songDuration').value > 1 ? 's' : ''} : environ ${TEXT_LINES[$('songDuration').value]} lignes.`;
+  $('textHint').style.color = staleText() ? '#ffc857' : '';
+};
+for (const id of ['textSource', 'singer', 'performance', 'genre', 'language', 'occasion', 'mood', 'songDuration']) $(id).addEventListener('change', () => { songChoice(); textHint(); });
+textHint();
+$('writeLyrics').onclick = () => run($('writeLyrics'), 'musicMsg', async () => { const made = textSettings(); $('lyrics').value = (await api('/api/paroles', songFields())).lyrics; writtenFor = made; textHint(); });
 $('compose').onclick = () => run($('compose'), 'musicMsg', async () => {
-  if (!confirm(`Créer la chanson pour environ ${songPrice().toFixed(2)} $ ?`)) return '';
+  if (!confirm(`${staleText() ? 'Attention : le texte a été écrit avec d’autres réglages.\n' : ''}Créer la chanson pour environ ${songPrice().toFixed(2)} $ ?`)) return '';
+  const written = !$('lyrics').value.trim(), settings = textSettings();
   const made = await api('/api/musique', songFields()); if (made.lyrics) $('lyrics').value = made.lyrics;
+  if (written) { writtenFor = settings; textHint(); }
   await load(); return 'Création en cours, patientez une à deux minutes.';
 });
 for (const id of ['volVoice', 'volMusic', 'volClips']) $(id).oninput = () => { $(id).nextElementSibling.textContent = `${$(id).value} %`; };

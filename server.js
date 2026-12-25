@@ -591,12 +591,16 @@ const LENGTHS = {
   5: '[Intro], [Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Solo instrumental], [Couplet 3], [Refrain], [Final]',
 };
 
+// longueur du texte visée selon la durée (en comptant les passages instrumentaux)
+const SIZES = { 1: [12, 70], 2: [24, 150], 3: [36, 230], 4: [46, 300], 5: [56, 370] };
+
 async function writeLyrics({ theme, genre, language, mood, voice, performance, duration, occasion }) {
   theme = clean(theme, 1000);
   if (!theme) throw fail('Indiquez le thème de la chanson.');
   const system = [`Tu es parolier. Écris un texte original en ${clean(language, 30) || 'français'}, style ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}.`,
     OCCASIONS.includes(occasion) && `Occasion : ${occasion}.`,
     `Structure, avec les balises : ${LENGTHS[duration] || LENGTHS[3]}.`,
+    `La chanson dure ${SIZES[duration] ? duration : 3} minute(s) : écris environ ${(SIZES[duration] || SIZES[3])[0]} lignes, ${(SIZES[duration] || SIZES[3])[1]} mots au total, pas davantage, refrains répétés compris.`,
     performance === 'parlee' && 'Le texte sera dit à voix parlée, pas chanté.',
     performance === 'mixte' && 'Les couplets seront parlés et les refrains chantés.',
     DUOS[voice] && `Indique dans chaque balise qui chante, avec ${DUOS[voice]}, par exemple [Couplet 1 - ${DUOS[voice].split('»')[0].slice(2).trim()}].`,
@@ -606,7 +610,7 @@ async function writeLyrics({ theme, genre, language, mood, voice, performance, d
 
 function musicPrompt({ theme, lyrics, genre, mood, tempo, instruments, voice, language, performance, timbre, backing, duration, occasion }) {
   const parts = [`Musique originale, genre ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
-  if (LENGTHS[duration]) parts.push(`Durée : environ ${duration} minute${duration > 1 ? 's' : ''}.`);
+  if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
   if (clean(instruments, 200)) parts.push(`Instruments : ${clean(instruments, 200)}.`);
   if (clean(theme, 500)) parts.push(`Thème : ${clean(theme, 500)}.`);
