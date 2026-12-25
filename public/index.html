@@ -138,6 +138,7 @@ dialog.full>*{flex:none}
 .instr .boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 8px;padding:0 10px 10px}
 .instr .boxes label{display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;line-height:1.2;cursor:pointer}
 .instr .boxes input{flex:none;width:20px;height:20px;min-height:0;padding:0;accent-color:#e3ab48}
+.tools button{display:flex;align-items:center;gap:8px}
 .studio :focus-visible{outline:2px solid #ffe9a8;outline-offset:2px}
 .ic{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .studio [data-icon]{display:flex;align-items:center;justify-content:center;gap:7px}
@@ -491,6 +492,7 @@ for (const [id, name, text] of STYLES) {
 
 function go(name) {
   view = name;
+  for (const k in picking) delete picking[k]; // changer de page annule la sélection
   for (const s of document.querySelectorAll('[data-view]')) s.hidden = s.dataset.view !== name;
   for (const b of $('nav').querySelectorAll('button')) b.classList.toggle('on', b.dataset.nav === name);
   if (location.hash !== '#' + name) history[location.hash ? 'pushState' : 'replaceState'](null, '', '#' + name); // le bouton retour revient à la page précédente
@@ -514,7 +516,7 @@ async function remove(url, id, what) {
 
 // chaque média : titre, sous-titre, vignette et fiche détaillée
 const videoItem = j => ({
-  id: j.id, title: short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, '')), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
+  del: '/api/sequence/supprimer', id: j.id, title: short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, '')), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
   thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: j.file ? '▶ Vidéo' : j.status }),
   show() { open('Séquence vidéo', j.file && el('video', { src: `/videos/${j.file}`, controls: true, playsInline: true }), el('p', { textContent: j.prompt }), j.error && el('p', { className: 'msg', textContent: j.error }),
     el('div', { className: 'row' }, j.file && link(`/videos/${j.file}`, j.file),
@@ -526,7 +528,7 @@ const photoItem = p => {
   const files = [p.original, ...p.files.map(f => f.file)];
   const best = ['edition', 'couleurs', 'naturel', 'studio'].map(n => files.find(f => f.startsWith(n + '.'))).find(Boolean) || files.at(-1);
   return {
-    id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: 'photo ' + p.day, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
+    del: '/api/photo/supprimer', id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: 'photo ' + p.day, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
     thumb: () => el('img', { src: `/photos/${p.id}/${best}?v=${p.cost}`, alt: '', loading: 'lazy' }),
     show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }),
       ...[...files.slice(1), files[0]].flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}?v=${Date.now()}`, alt: names[f.split('.')[0]] }), exportRow(`/photos/${p.id}/${f}`, `${p.id}-${f.split('.')[0]}`)]),
@@ -535,19 +537,19 @@ const photoItem = p => {
   };
 };
 const voiceItem = v => ({
-  id: v.id, title: short(v.text), text: `Voix ${v.voice} · ${v.cost.toFixed(3)} $`, search: v.text, file: v.file && `/voix/${v.file}`, name: v.file,
+  del: '/api/voix/supprimer', id: v.id, title: short(v.text), text: `Voix ${v.voice} · ${v.cost.toFixed(3)} $`, search: v.text, file: v.file && `/voix/${v.file}`, name: v.file,
   thumb: () => el('span', { className: 'thumb', textContent: 'Narration' }),
   show() { open('Narration', v.file && el('audio', { src: `/voix/${v.file}`, controls: true }), el('p', { textContent: v.text }),
     el('div', { className: 'row' }, v.file && link(`/voix/${v.file}`, v.file), button('Supprimer', () => remove('/api/voix/supprimer', v.id, 'cette narration'), 'danger'))); },
 });
 const songItem = m => ({
-  id: m.id, title: m.title, text: `${m.status} · ${m.cost.toFixed(2)} $`, search: m.title + ' ' + m.prompt, file: m.file && `/musique/${m.file}`, name: m.file,
+  del: '/api/musique/supprimer', id: m.id, title: m.title, text: `${m.status} · ${m.cost.toFixed(2)} $`, search: m.title + ' ' + m.prompt, file: m.file && `/musique/${m.file}`, name: m.file,
   thumb: () => el('span', { className: 'thumb', textContent: m.status === 'prête' ? 'Musique' : m.status }),
   show() { open(m.title, m.file && el('audio', { src: `/musique/${m.file}`, controls: true }), m.error && el('p', { className: 'msg', textContent: m.error }),
     el('p', { textContent: m.prompt, style: 'white-space:pre-wrap' }), el('div', { className: 'row' }, m.file && link(`/musique/${m.file}`, m.file), button('Supprimer', () => remove('/api/musique/supprimer', m.id, 'cette musique'), 'danger'))); },
 });
 const filmItem = f => ({
-  id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo` : f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
+  del: '/api/montage/supprimer', id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo` : f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
   thumb: () => f.poster ? el('img', { src: `/montages/${f.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: f.file ? '▶ Film' : f.status }),
   show() { open(f.title, f.file && el('video', { src: `/montages/${f.file}`, controls: true, playsInline: true }), f.note && el('p', { className: 'msg', textContent: f.note }), f.error && el('p', { className: 'msg', textContent: f.error }),
     el('div', { className: 'row' }, f.file && link(`/montages/${f.file}`, f.file), button('Supprimer', () => remove('/api/montage/supprimer', f.id, 'ce film'), 'danger'))); },
@@ -600,10 +602,42 @@ function renderMontage() {
   if (!state.montageReady) $('filmMsg').textContent = 'Outil de montage (ffmpeg) absent du serveur.';
 }
 const scriptItem = s => ({
-  id: s.id, title: s.title, text: `${s.type} · ${s.scenes.length} séquences`, search: s.title + ' ' + s.scenes.map(x => x.narration).join(' '),
+  del: '/api/scenario/supprimer', id: s.id, title: s.title, text: `${s.type} · ${s.scenes.length} séquences`, search: s.title + ' ' + s.scenes.map(x => x.narration).join(' '),
   thumb: () => el('img', { src: `/img/${s.type === 'documentaire' ? 'doc' : s.type}.jpg`, alt: '' }),
   show() { showScript(s.id); },
 });
+
+// sélection multiple : une liste passe en mode « sélection » pour supprimer plusieurs éléments d'un coup
+const picking = {}; // liste → éléments cochés (absent : mode normal)
+const keyOf = item => item.del + ':' + item.id;
+async function removeMany(id, items) {
+  if (!confirm(items.length > 1 ? `Supprimer définitivement ces ${items.length} éléments ?` : `Supprimer définitivement « ${items[0].title} » ?`)) return;
+  let failed = 0;
+  for (const item of items) { try { await api(item.del, { id: item.id }); picking[id]?.delete(keyOf(item)); } catch { failed++; } }
+  if (!failed) delete picking[id];
+  await load();
+  if (failed) alert(`${failed} élément${failed > 1 ? 's n’ont' : ' n’a'} pas pu être supprimé${failed > 1 ? 's' : ''}. Réessayez.`);
+}
+function selectionBar(id, found) {
+  const chosen = picking[id], bar = el('div', { className: 'row tools', style: 'grid-column:1/-1' });
+  if (!chosen) { bar.append(button('Sélectionner pour supprimer', () => { picking[id] = new Set(); render(); })); return bar; }
+  const selected = found.filter(i => chosen.has(keyOf(i))), all = selected.length === found.length;
+  const erase = button(`Supprimer (${selected.length})`, () => removeMany(id, selected), 'danger');
+  erase.disabled = !selected.length; erase.dataset.icon = 'trash'; decorate(erase);
+  bar.append(erase, button(all ? 'Tout décocher' : 'Tout cocher', () => { for (const i of found) chosen[all ? 'delete' : 'add'](keyOf(i)); render(); }),
+    button('Annuler', () => { delete picking[id]; render(); }));
+  return bar;
+}
+function galleryCard(id, item) {
+  const chosen = picking[id], on = chosen?.has(keyOf(item));
+  const card = el('button', { type: 'button', className: chosen ? `card pick${on ? ' on' : ''}` : 'card', onclick: () => {
+    if (!chosen) return item.show();
+    chosen[on ? 'delete' : 'add'](keyOf(item)); render();
+  } }, item.thumb(), el('span', {}, el('b', { textContent: item.title }), el('small', { textContent: item.text })));
+  if (chosen) card.setAttribute('aria-pressed', on);
+  if (on) card.append(el('i', { className: 'badge', textContent: '✓' }));
+  return card;
+}
 
 // galerie paginée : l'écran reste net quel que soit le nombre d'éléments
 function gallery(id, items, size = 8) {
@@ -612,8 +646,9 @@ function gallery(id, items, size = 8) {
   const last = Math.max(0, Math.ceil(found.length / size) - 1);
   const page = pages[id] = Math.min(pages[id] || 0, last);
   const box = $(id);
-  box.replaceChildren(...found.slice(page * size, (page + 1) * size).map(i =>
-    el('button', { type: 'button', className: 'card', onclick: () => i.show() }, i.thumb(), el('span', {}, el('b', { textContent: i.title }), el('small', { textContent: i.text })))));
+  if (!found.length) delete picking[id];
+  const tools = found.length && id !== 'recent' ? [selectionBar(id, found)] : [];
+  box.replaceChildren(...tools, ...found.slice(page * size, (page + 1) * size).map(i => galleryCard(id, i)));
   if (!found.length) box.append(el('p', { className: 'empty', textContent: q ? 'Aucun résultat.' : 'Rien pour le moment.' }));
   if (last) {
     const prev = button('Précédent', () => { pages[id]--; render(); }), next = button('Suivant', () => { pages[id]++; render(); });
