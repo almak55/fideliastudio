@@ -47,6 +47,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
 @media(max-width:600px){.grid.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid.wide>.card>img,.grid.wide>.card>video,.grid.wide>.card>.thumb{height:100px}.grid.wide>.card span{padding:8px}.grid.wide>.card b{font-size:.85rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.grid.wide>.card small{font-size:.72rem}}
 .card>.thumb{display:flex;align-items:center;justify-content:center;font-weight:800;color:#f6d071}
 .card span{display:block;padding:10px 12px}
+.xrow{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #ffffff1a}.xrow>span{flex:1;min-width:0;overflow-wrap:anywhere}.xrow>div{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.xrow>div p{margin:0;text-align:right}.xrow>div button{display:flex;align-items:center;gap:6px}.xrow>div .ic{width:18px;height:18px}.xrow>input{width:22px;height:22px;min-height:0;flex:none;accent-color:#e3ab48}
 .card.pick{position:relative}.card.pick.on{border:3px solid #f6d071}.card .badge{position:absolute;top:6px;left:6px;padding:4px 10px;border-radius:999px;background:#f6d071;color:#17130a;font-style:normal;font-weight:800}
 .mini>img,.mini>.thumb{display:block;width:72px;height:44px;object-fit:cover;border-radius:6px}
 .card b{display:block;margin-bottom:4px}
@@ -643,6 +644,28 @@ function galleryCard(id, item) {
   return card;
 }
 
+// écran Exports : un bloc par média, à télécharger ou supprimer (une photo regroupe toutes ses versions)
+function exportsList(items) {
+  const box = $('exports'), chosen = picking.exports;
+  if (!items.length) { delete picking.exports; box.textContent = 'Aucun fichier à exporter pour le moment.'; return; }
+  box.replaceChildren(selectionBar('exports', items), ...items.map(item => {
+    const files = item.files || [[item.file, item.name]];
+    const name = files.length > 1 ? item.title : `${files[0][1]} · ${item.title}`;
+    const row = el(chosen ? 'label' : 'div', { className: 'xrow' });
+    if (chosen) {
+      const tick = el('input', { type: 'checkbox', checked: chosen.has(keyOf(item)) });
+      tick.onchange = () => { chosen[tick.checked ? 'add' : 'delete'](keyOf(item)); render(); };
+      row.append(tick, el('span', { textContent: files.length > 1 ? `${name} (${files.length} fichiers)` : name }));
+      return row;
+    }
+    const erase = button('Supprimer', () => removeMany('exports', [item]), 'danger');
+    erase.dataset.icon = 'trash'; decorate(erase);
+    row.append(el('span', { textContent: name }), el('div', {},
+      ...files.map(([href, file]) => files.length > 1 ? el('p', {}, el('small', { textContent: file + ' ' }), link(href, file)) : link(href, file)), erase));
+    return row;
+  }));
+}
+
 // galerie paginée : l'écran reste net quel que soit le nombre d'éléments
 function gallery(id, items, size = 8) {
   const q = $('search').value.trim().toLowerCase();
@@ -682,11 +705,7 @@ function render() {
   if (view === 'photo') gallery('photos', photos);
   if (view === 'voix') gallery('voices', voices);
   if (view === 'bibli') gallery('library', [...videos.filter(v => v.file), ...photos, ...voices, ...songs.filter(m => m.file), ...films.filter(f => f.file)].sort((a, b) => b.id.localeCompare(a.id)), 12);
-  if (view === 'exports') {
-    const rows = [...films, ...videos, ...voices, ...songs].filter(i => i.file).map(i => [i.file, i.name, i.title]).concat(photos.flatMap(p => p.files.map(([href, name]) => [href, name, p.title])));
-    $('exports').replaceChildren(...rows.map(([href, name, title]) => el('div', { className: 'row' }, el('span', { textContent: `${name} · ${title}`, style: 'flex:1' }), link(href, name))));
-    if (!rows.length) $('exports').textContent = 'Aucun fichier à exporter pour le moment.';
-  }
+  if (view === 'exports') exportsList([...[...films, ...videos, ...voices, ...songs].filter(i => i.file), ...photos.filter(p => p.files.length)]);
 }
 async function load() { state = await api('/api/etat'); render(); }
 async function run(btn, msg, fn) {
