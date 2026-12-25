@@ -125,6 +125,11 @@ dialog.full>*{flex:none}
 .seg{display:flex;flex-wrap:wrap;gap:4px;padding:4px;background:#0a0d15;border:1px solid #2c3448;border-radius:12px}
 .seg button{flex:1 1 0;min-width:max-content;min-height:40px;padding:0 8px;border:0;border-radius:9px;background:none;color:#c9cedb;font-size:14px}
 .seg button[aria-pressed="true"]{color:#17130a;font-weight:800;background:linear-gradient(180deg,#ffe9a8,#e3ab48)}
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tags button{display:flex;align-items:center;gap:8px;min-height:40px;border-color:#c8922f;border-radius:999px;background:#241d10;color:#ffe9a8;font-size:14px}
+.tags button:disabled{opacity:1}.tags span{font-size:18px;line-height:1}
+.other{display:flex;gap:8px}.other input{flex:1;min-width:0}
+.studio .advice{text-align:left;font-size:13px}
 .studio :focus-visible{outline:2px solid #ffe9a8;outline-offset:2px}
 .ic{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .studio [data-icon]{display:flex;align-items:center;justify-content:center;gap:7px}
@@ -333,6 +338,12 @@ dialog.full>*{flex:none}
         <h2><i>2</i>Les voix<em data-icon="mic"></em></h2>
         <div class="f">
           <select id="vocal" aria-label="Qui interprète"><option value="chanteurs" data-icon="mic">Chanteurs</option><option value="choeur" data-icon="group">Chœur seul</option><option value="instrumental" data-icon="guitar">Instrumental</option></select></div>
+        <div class="f sung"><span data-icon="globe">Langues de la chanson (4 au maximum)</span>
+          <div id="langTags" class="tags"></div>
+          <select id="language" aria-label="Ajouter une langue"><option value="">Ajouter une langue…</option><optgroup label="Les plus courantes"><option>français</option><option>anglais</option><option>espagnol</option><option>italien</option><option>portugais</option><option>allemand</option><option>arabe</option></optgroup><optgroup label="Créoles"><option>créole haïtien</option><option>créole antillais</option></optgroup><optgroup label="Langues africaines"><option>lingala</option><option>lari (Congo-Brazzaville)</option><option>kituba (munukutuba)</option><option>tshiluba</option><option>swahili</option><option>wolof</option><option>bambara</option></optgroup><option value="autre">Autre langue…</option></select>
+          <div class="other" id="languageOtherBox" hidden><input id="languageOther" maxlength="30" placeholder="Votre langue" aria-label="Autre langue"><button type="button" id="addLanguage">Ajouter</button></div>
+          <small id="langHint" class="advice" hidden></small>
+        </div>
         <div id="singers"></div>
         <button type="button" id="addSinger" data-icon="plus">Ajouter un chanteur</button>
         <div class="singer" id="choirBox">
@@ -344,11 +355,7 @@ dialog.full>*{flex:none}
             <label class="f wide">Style<select id="choirStyle" aria-label="Style du chœur"><option>gospel</option><option>traditionnel africain</option><option>chorale d’église</option><option>lyrique</option><option>harmonies pop</option><option>rumba (appel et réponse)</option></select></label>
           </div>
         </div>
-        <div class="fields sung">
-          <label class="f"><span data-icon="globe">Langue</span><select id="language" aria-label="Langue"><optgroup label="Les plus courantes"><option>français</option><option>anglais</option><option>espagnol</option><option>italien</option><option>portugais</option><option>allemand</option><option>arabe</option></optgroup><optgroup label="Créoles"><option>créole haïtien</option><option>créole antillais</option></optgroup><optgroup label="Langues africaines"><option>lingala</option><option>lari (Congo-Brazzaville)</option><option>kituba (munukutuba)</option><option>tshiluba</option><option>swahili</option><option>wolof</option><option>bambara</option></optgroup><optgroup label="Mélanges"><option>français et lingala</option><option>français et lari</option><option>français et créole</option><option>français et anglais</option><option>lingala et lari</option></optgroup><option value="autre">Autre langue…</option></select></label>
-          <label class="f">Accent<select id="accent" aria-label="Accent"><option value="">Neutre</option><option value="congolais">congolais</option><option value="ivoirien">ivoirien</option><option value="camerounais">camerounais</option><option value="antillais">antillais</option><option value="parisien">parisien</option></select></label>
-          <input id="languageOther" class="wide" maxlength="30" placeholder="Votre langue" aria-label="Autre langue" hidden>
-        </div>
+        <label class="f sung">Accent<select id="accent" aria-label="Accent"><option value="">Neutre</option><option value="congolais">congolais</option><option value="ivoirien">ivoirien</option><option value="camerounais">camerounais</option><option value="antillais">antillais</option><option value="parisien">parisien</option></select></label>
       </div>
 
       <div class="bloc">
@@ -717,7 +724,7 @@ $('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
 });
 $('voiceText').oninput = () => render();
 $('versions').onchange = $('songDuration').onchange = render;
-const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value === 'autre' ? $('genreOther').value : $('genre').value, genre2: $('genre2').value === 'autre' ? $('genre2Other').value : $('genre2').value, mix: $('mix').value, language: $('language').value === 'autre' ? $('languageOther').value : $('language').value,
+const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value === 'autre' ? $('genreOther').value : $('genre').value, genre2: $('genre2').value === 'autre' ? $('genre2Other').value : $('genre2').value, mix: $('mix').value, languages,
   mood: $('mood').value, tempo: $('tempo').value, vocal: $('vocal').value, singers: singerCards(), choir: $('choir').value, choirType: $('choirType').value, choirStyle: $('choirStyle').value, choirSize: $('choirSize').value, accent: $('accent').value, instruments: $('instruments').value, versions: $('versions').value,
   source: $('textSource').value, occasion: $('occasion').value, duration: $('songDuration').value });
 $('genre2').append(...[...$('genre').children].map(option => option.cloneNode(true))); // mêmes styles pour le mélange
@@ -765,12 +772,46 @@ const SINGER_FIELDS = `
   <h3><span data-icon="mic">Chanteur</span><button type="button" class="remove danger" data-icon="trash">Retirer</button></h3>
   <div class="f"><select data-k="sex" aria-label="Homme ou femme"><option value="homme">Homme</option><option value="femme">Femme</option></select></div>
   <div class="f"><select data-k="style" aria-label="Interprétation"><option value="chantee" data-short="Chanté">Chantée</option><option value="parlee" data-short="Parlé">Parlée</option><option value="mixte" data-short="Les deux">Parlée et chantée</option></select></div>
+  <div class="f langs"><span data-icon="globe">Ses langues</span><div class="seg" role="group" aria-label="Langues de ce chanteur"></div></div>
   <div class="fields">
     <label class="f">Âge (18 à 80)<input data-k="age" type="number" min="18" max="80" value="25" inputmode="numeric"></label>
     <label class="f">Type de voix<select data-k="timbre"><option>naturelle</option><option>grave</option><option>aiguë</option><option>douce</option><option>puissante</option><option>rauque</option><option>claire</option><option>suave</option><option>soul</option></select></label>
     <label class="f wide">Intervient sur<select data-k="role"><option value="tout">Toute la chanson</option><option value="couplets">Les couplets</option><option value="refrains">Les refrains</option><option value="pont">Le pont</option><option value="animation">Animations (atalaku)</option></select></label>
   </div>`;
-const singerCards = () => [...$('singers').children].map(card => Object.fromEntries([...card.querySelectorAll('[data-k]')].map(f => [f.dataset.k, f.value])));
+const languages = ['français'];
+const singerCards = () => [...$('singers').children].map(card => ({ ...Object.fromEntries([...card.querySelectorAll('[data-k]')].map(f => [f.dataset.k, f.value])), languages: languages.filter(l => !card.off.has(l)) }));
+// langues choisies en étiquettes ; chaque chanteur garde toutes celles qu'on ne lui a pas retirées
+function paintSingerLanguages(card) {
+  if (languages.every(l => card.off.has(l))) card.off.clear();
+  card.querySelector('.langs').hidden = languages.length < 2;
+  card.querySelector('.langs .seg').replaceChildren(...languages.map(name => {
+    const button = el('button', { type: 'button', textContent: name });
+    button.setAttribute('aria-pressed', !card.off.has(name));
+    button.onclick = () => {
+      if (card.off.has(name)) card.off.delete(name);
+      else if (languages.filter(l => !card.off.has(l)).length > 1) card.off.add(name); // il lui en reste toujours une
+      paintSingerLanguages(card); textHint();
+    };
+    return button;
+  }));
+}
+function paintLanguages() {
+  $('langTags').replaceChildren(...languages.map(name => {
+    const tag = el('button', { type: 'button', textContent: name, disabled: languages.length === 1 });
+    if (languages.length > 1) { tag.append(el('span', { textContent: '×' })); tag.setAttribute('aria-label', `Retirer ${name}`); }
+    tag.onclick = () => { languages.splice(languages.indexOf(name), 1); paintLanguages(); };
+    return tag;
+  }));
+  $('language').disabled = languages.length >= 4;
+  [...$('singers').children].forEach(paintSingerLanguages);
+  textHint();
+}
+function addLanguage(name) {
+  name = name.trim();
+  if (name && languages.length < 4 && !languages.some(l => l.toLowerCase() === name.toLowerCase())) languages.push(name);
+  $('language').value = ''; $('languageOther').value = ''; $('languageOtherBox').hidden = true;
+  paintLanguages();
+}
 const singerButtons = () => {
   const cards = [...$('singers').children];
   for (const c of cards) c.querySelector('.remove').hidden = cards.length === 1;
@@ -779,11 +820,13 @@ const singerButtons = () => {
 function addSinger(sex) {
   const card = el('div', { className: 'singer' });
   card.innerHTML = SINGER_FIELDS;
+  card.off = new Set();
   card.querySelector('[data-k="sex"]').value = sex;
   for (const k of ['sex', 'style']) chips(card.querySelector(`[data-k="${k}"]`));
   card.querySelectorAll('[data-icon]').forEach(decorate);
   card.querySelector('.remove').onclick = () => { card.remove(); singerButtons(); textHint(); };
   $('singers').append(card);
+  paintSingerLanguages(card);
   singerButtons();
 }
 const songChoice = () => {
@@ -795,7 +838,6 @@ const songChoice = () => {
   $('genre2Other').hidden = $('genre2').value !== 'autre';
   $('mix').parentElement.hidden = !$('genre2').value;
   $('textTitle').textContent = instrumental ? 'Le thème' : 'Le texte';
-  $('languageOther').hidden = instrumental || $('language').value !== 'autre';
   $('singers').hidden = vocal !== 'chanteurs';
   $('choirBox').hidden = instrumental;
   $('choir').parentElement.hidden = vocal !== 'chanteurs';
@@ -805,7 +847,7 @@ const songChoice = () => {
 };
 // le texte dépend des réglages : on signale un texte écrit avant qu'ils changent
 const TEXT_LINES = { 1: '10 à 12', 2: '20 à 24', 3: '30 à 36', 4: '40 à 46', 5: '48 à 56' };
-const textSettings = () => ['genre2', 'genre2Other', 'mix', 'genreOther', 'languageOther', 'songDuration', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood'].map(id => $(id).value).join('|') + JSON.stringify(singerCards());
+const textSettings = () => ['genre2', 'genre2Other', 'mix', 'genreOther', 'songDuration', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'occasion', 'mood'].map(id => $(id).value).join('|') + JSON.stringify([languages, singerCards()]);
 let writtenFor = '';
 const staleText = () => $('textSource').value === 'ia' && $('vocal').value !== 'instrumental' && !!writtenFor && !!$('lyrics').value.trim() && writtenFor !== textSettings();
 // résumé de ce qui sera créé, toujours sous les yeux
@@ -815,16 +857,26 @@ const songSummary = () => {
   const cast = singerCards(), count = sex => cast.filter(c => c.sex === sex).length;
   const voices = $('vocal').value === 'instrumental' ? 'Instrumental, sans voix' : $('vocal').value === 'choeur' ? 'Chœur seul'
     : [[count('homme'), 'homme'], [count('femme'), 'femme']].filter(([n]) => n).map(([n, who]) => `${n} ${who}${n > 1 ? 's' : ''}`).join(' et ') + ($('choir').value ? ' avec chœur' : '');
-  $('songDetail').textContent = `${voices}${$('vocal').value === 'instrumental' ? '' : ', ' + value('language')}.`;
+  $('songDetail').textContent = `${voices}${$('vocal').value === 'instrumental' ? '' : ', ' + languages.join(', ')}.`;
 };
 const textHint = () => {
   songSummary();
+  // une langue que personne ne chante serait oubliée
+  const unsung = $('vocal').value !== 'chanteurs' || $('choir').value ? [] : languages.filter(l => !singerCards().some(c => c.languages.includes(l)));
+  $('langHint').hidden = !unsung.length;
+  $('langHint').textContent = unsung.length ? `Personne ne chante en ${unsung.join(', ')} : donnez cette langue à un chanteur, ou retirez-la.` : '';
   $('textHint').textContent = staleText() ? 'Les réglages ont changé : appuyez sur « Écrire le texte » pour adapter le texte.'
     : `Pour ${$('songDuration').value} minute${$('songDuration').value > 1 ? 's' : ''} : environ ${TEXT_LINES[$('songDuration').value]} lignes.`;
   $('textHint').style.color = staleText() ? '#ffc857' : '';
 };
-for (const id of ['genre2', 'genre2Other', 'mix', 'genreOther', 'languageOther', 'textSource', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood', 'songDuration']) $(id).addEventListener('change', () => { songChoice(); textHint(); });
+for (const id of ['genre2', 'genre2Other', 'mix', 'genreOther', 'textSource', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'occasion', 'mood', 'songDuration']) $(id).addEventListener('change', () => { songChoice(); textHint(); });
 $('singers').addEventListener('change', () => textHint());
+$('language').onchange = () => {
+  if ($('language').value !== 'autre') return addLanguage($('language').value);
+  $('languageOtherBox').hidden = false; $('languageOther').focus();
+};
+$('addLanguage').onclick = () => addLanguage($('languageOther').value);
+$('languageOther').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); addLanguage($('languageOther').value); } };
 $('songPanel').addEventListener('input', songSummary);
 $('songPanel').addEventListener('change', songSummary);
 $('addSinger').onclick = () => { addSinger(singerCards().some(c => c.sex === 'femme') ? 'homme' : 'femme'); textHint(); };
@@ -832,7 +884,7 @@ for (const id of ['songDuration', 'tempo', 'vocal', 'choir', 'textSource', 'vers
 document.querySelectorAll('#songPanel [data-icon]').forEach(decorate);
 addSinger('homme');
 songChoice();
-textHint();
+paintLanguages();
 $('writeLyrics').onclick = () => run($('writeLyrics'), 'musicMsg', async () => { const made = textSettings(); $('lyrics').value = (await api('/api/paroles', songFields())).lyrics; writtenFor = made; textHint(); });
 $('compose').onclick = () => run($('compose'), 'musicMsg', async () => {
   if (!confirm(`${staleText() ? 'Attention : le texte a été écrit avec d’autres réglages.\n' : ''}Créer la chanson pour environ ${songPrice().toFixed(2)} $ ?`)) return '';

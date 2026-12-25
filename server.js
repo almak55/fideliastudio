@@ -585,18 +585,26 @@ const CHOIR_STYLES = ['gospel', 'traditionnel africain', 'chorale d’église', 
 const ACCENTS = ['congolais', 'ivoirien', 'camerounais', 'antillais', 'parisien'];
 const choirName = (type, style, size) => `${size === 'petit' ? 'petit ' : ''}${CHOIRS[type] || CHOIRS.mixte}${size === 'petit' ? ' de 3 ou 4 choristes' : ''}${CHOIR_STYLES.includes(style) ? `, style ${style},` : ''}`;
 
-function singers(list) {
+// langues de la chanson : 4 au plus, « français » par défaut (l'ancien champ unique reste accepté)
+function languageList(list, single) {
+  const all = [...new Set((Array.isArray(list) ? list : [single]).map(x => clean(x, 30)).filter(Boolean))].slice(0, 4);
+  return all.length ? all : ['français'];
+}
+const joined = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list.at(-1)}` : list[0];
+
+function singers(list, languages = ['français']) {
   const cards = (Array.isArray(list) && list.length ? list : [{}]).slice(0, 4).map(x => ({
     sex: x?.sex === 'femme' ? 'Femme' : 'Homme', style: Object.hasOwn(STYLES, x?.style) ? x.style : 'chantee',
     age: Math.min(80, Math.max(18, Math.round(Number(x?.age)) || 25)),
     timbre: TIMBRES.includes(x?.timbre) ? x.timbre : 'naturelle', role: Object.hasOwn(ROLES, x?.role) ? x.role : 'tout',
+    languages: (own => own.length ? own : languages)(languages.filter(l => Array.isArray(x?.languages) && x.languages.map(v => clean(v, 30)).includes(l))),
   }));
   return cards.map(c => {
     const same = cards.filter(x => x.sex === c.sex);
     return { ...c, name: same.length > 1 ? `${c.sex} ${same.indexOf(c) + 1}` : c.sex };
   });
 }
-const describe = c => `${c.name} : ${c.sex.toLowerCase()} d’environ ${c.age} ans, voix ${c.timbre}, ${STYLES[c.style]}, intervient sur ${ROLES[c.role]}`;
+const describe = (c, several) => `${c.name} : ${c.sex.toLowerCase()} d’environ ${c.age} ans, voix ${c.timbre}, ${STYLES[c.style]}, intervient sur ${ROLES[c.role]}${several ? `, uniquement en ${joined(c.languages)}` : ''}`;
 
 const OCCASIONS = ['anniversaire', 'mariage', 'hommage', 'louange', 'publicité', 'générique de film'];
 const LENGTHS = {
@@ -619,25 +627,27 @@ function styleName(genre, genre2, mix) {
 // longueur du texte visée selon la durée (en comptant les passages instrumentaux)
 const SIZES = { 1: [12, 70], 2: [24, 150], 3: [36, 230], 4: [46, 300], 5: [56, 370] };
 
-async function writeLyrics({ theme, genre, genre2, mix, language, mood, vocal, singers: list, choir, choirType, choirStyle, choirSize, duration, occasion }) {
+async function writeLyrics({ theme, genre, genre2, mix, language, languages, mood, vocal, singers: list, choir, choirType, choirStyle, choirSize, duration, occasion }) {
   theme = clean(theme, 1000);
   if (!theme) throw fail('Indiquez le thème de la chanson.');
-  const cast = singers(list), group = choirName(choirType, choirStyle, choirSize);
+  const spoken = languageList(languages, language), several = spoken.length > 1;
+  const cast = singers(list, spoken), group = choirName(choirType, choirStyle, choirSize);
   if (vocal === 'instrumental') throw fail('Un morceau instrumental n’a pas de texte.');
   const names = [...cast.map(c => c.name), choir && 'Chœur', cast.length > 1 && 'Ensemble'].filter(Boolean);
   const who = vocal === 'choeur' ? `Le texte est interprété par un ${group}, sans soliste.`
-    : `Interprètes. ${cast.map(describe).join(' ; ')}.${choir ? ` Un ${group} intervient ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.` : ''} `
+    : `Interprètes. ${cast.map(c => describe(c, several)).join(' ; ')}.${choir ? ` Un ${group} intervient ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.` : ''} `
       + `Respecte ces rôles et indique dans chaque balise qui intervient (${names.map(n => `« ${n} »`).join(', ')}), par exemple [Couplet 1 - ${cast[0].name}] ; ajoute « parlé » dans la balise quand le passage est parlé.`;
-  const system = [`Tu es parolier. Écris un texte original en ${clean(language, 30) || 'français'}, style ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}.`,
+  const system = [`Tu es parolier. Écris un texte original en ${joined(spoken)}, style ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}.`,
     OCCASIONS.includes(occasion) && `Occasion : ${occasion}.`,
     `Structure, avec les balises : ${LENGTHS[duration] || LENGTHS[3]}.`,
     `La chanson dure ${SIZES[duration] ? duration : 3} minute(s) : écris environ ${(SIZES[duration] || SIZES[3])[0]} lignes, ${(SIZES[duration] || SIZES[3])[1]} mots au total, pas davantage, refrains répétés compris.`,
     who,
+    several && `La chanson mélange ces langues : emploie-les toutes, chaque interprète uniquement dans les siennes, sans traduction, et précise la langue dans chaque balise, par exemple [Couplet 1 - ${vocal === 'choeur' ? 'Chœur' : cast[0].name}, ${vocal === 'choeur' ? spoken[0] : cast[0].languages[0]}].`,
     'N’imite et ne cite aucune chanson existante. Réponds avec le texte seul.'].filter(Boolean).join(' ');
   return { lyrics: await lyricText([{ role: 'system', content: system }, { role: 'user', content: theme }]) };
 }
 
-function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, duration, occasion }) {
+function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, languages, duration, occasion }) {
   const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
@@ -646,14 +656,15 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
   if (vocal === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
     const group = choirName(choirType, choirStyle, choirSize);
+    const spoken = languageList(languages, language), several = spoken.length > 1;
     if (vocal === 'choeur') parts.push(`Voix : ${group} seul, sans soliste.`);
     else {
-      parts.push(`Interprètes. ${singers(list).map(describe).join(' ; ')}.`);
+      parts.push(`Interprètes. ${singers(list, spoken).map(c => describe(c, several)).join(' ; ')}.`);
       if (choir) parts.push(`Avec un ${group} ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.`);
     }
-    parts.push(`Langue : ${clean(language, 30) || 'français'}${ACCENTS.includes(accent) ? `, accent ${accent}` : ''}.`);
+    parts.push(`${several ? `Chanson multilingue, langues : ${joined(spoken)}` : `Langue : ${spoken[0]}`}${ACCENTS.includes(accent) ? `, accent ${accent}` : ''}.`);
     const text = String(lyrics || '').trim().slice(0, 4000);
-    if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure et qui chante : ne les prononce pas.\nLyrics:\n' + text);
+    if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure, qui chante et en quelle langue : ne les prononce pas.\nLyrics:\n' + text);
   }
   return parts.join(' ');
 }
