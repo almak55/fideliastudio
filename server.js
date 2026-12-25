@@ -606,10 +606,20 @@ const LENGTHS = {
   5: '[Intro], [Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Solo instrumental], [Couplet 3], [Refrain], [Final]',
 };
 
+// un style seul, ou le mélange de deux styles avec son dosage
+function styleName(genre, genre2, mix) {
+  const a = clean(genre), b = clean(genre2);
+  if (!b || b === a) return a || 'libre';
+  if (!a) return b;
+  if (mix === 'premier') return `${a} avec des touches de ${b}`;
+  if (mix === 'second') return `${b} avec des touches de ${a}`;
+  return `fusion à parts égales de ${a} et de ${b}`;
+}
+
 // longueur du texte visée selon la durée (en comptant les passages instrumentaux)
 const SIZES = { 1: [12, 70], 2: [24, 150], 3: [36, 230], 4: [46, 300], 5: [56, 370] };
 
-async function writeLyrics({ theme, genre, language, mood, vocal, singers: list, choir, choirType, choirStyle, choirSize, duration, occasion }) {
+async function writeLyrics({ theme, genre, genre2, mix, language, mood, vocal, singers: list, choir, choirType, choirStyle, choirSize, duration, occasion }) {
   theme = clean(theme, 1000);
   if (!theme) throw fail('Indiquez le thème de la chanson.');
   const cast = singers(list), group = choirName(choirType, choirStyle, choirSize);
@@ -618,7 +628,7 @@ async function writeLyrics({ theme, genre, language, mood, vocal, singers: list,
   const who = vocal === 'choeur' ? `Le texte est interprété par un ${group}, sans soliste.`
     : `Interprètes. ${cast.map(describe).join(' ; ')}.${choir ? ` Un ${group} intervient ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.` : ''} `
       + `Respecte ces rôles et indique dans chaque balise qui intervient (${names.map(n => `« ${n} »`).join(', ')}), par exemple [Couplet 1 - ${cast[0].name}] ; ajoute « parlé » dans la balise quand le passage est parlé.`;
-  const system = [`Tu es parolier. Écris un texte original en ${clean(language, 30) || 'français'}, style ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}.`,
+  const system = [`Tu es parolier. Écris un texte original en ${clean(language, 30) || 'français'}, style ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}.`,
     OCCASIONS.includes(occasion) && `Occasion : ${occasion}.`,
     `Structure, avec les balises : ${LENGTHS[duration] || LENGTHS[3]}.`,
     `La chanson dure ${SIZES[duration] ? duration : 3} minute(s) : écris environ ${(SIZES[duration] || SIZES[3])[0]} lignes, ${(SIZES[duration] || SIZES[3])[1]} mots au total, pas davantage, refrains répétés compris.`,
@@ -627,8 +637,8 @@ async function writeLyrics({ theme, genre, language, mood, vocal, singers: list,
   return { lyrics: await lyricText([{ role: 'system', content: system }, { role: 'user', content: theme }]) };
 }
 
-function musicPrompt({ theme, lyrics, genre, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, duration, occasion }) {
-  const parts = [`Musique originale, genre ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
+function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, duration, occasion }) {
+  const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
   if (clean(instruments, 200)) parts.push(`Instruments : ${clean(instruments, 200)}.`);
