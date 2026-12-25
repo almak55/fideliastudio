@@ -28,5 +28,7 @@ services:
         sync: false
       - key: ACE_API_KEY
         sync: false
+      - key: FAL_KEY
+        sync: false
       - key: OPENAI_API_KEY
         sync: false

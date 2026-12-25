@@ -48,6 +48,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
 .card>.thumb{display:flex;align-items:center;justify-content:center;font-weight:800;color:#f6d071}
 .card span{display:block;padding:10px 12px}
 .xrow{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #ffffff1a}.xrow>span{flex:1;min-width:0;overflow-wrap:anywhere}.xrow>div{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.xrow>div p{margin:0;text-align:right}.xrow>div button{display:flex;align-items:center;gap:6px}.xrow>div .ic{width:18px;height:18px}.xrow>input{width:22px;height:22px;min-height:0;flex:none;accent-color:#e3ab48}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}.duo label{display:flex;flex-direction:column;gap:6px;min-width:0}.duo input{max-width:100%}.duo img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:8px}.who button{min-height:52px;font-weight:700}#clipAudio{width:100%}#clipMarks{display:flex;flex-direction:column;gap:8px}.mark{justify-content:space-between}#clipFileRow{display:flex;flex-direction:column;gap:6px}#clipFileRow[hidden]{display:none}.ok{display:flex;gap:10px;align-items:flex-start}.ok input{width:22px;height:22px;min-height:0;flex:none}
 .card.pick{position:relative}.card.pick.on{border:3px solid #f6d071}.card .badge{position:absolute;top:6px;left:6px;padding:4px 10px;border-radius:999px;background:#f6d071;color:#17130a;font-style:normal;font-weight:800}
 .mini>img,.mini>.thumb{display:block;width:72px;height:44px;object-fit:cover;border-radius:6px}
 .card b{display:block;margin-bottom:4px}
@@ -398,6 +400,32 @@ dialog.full>*{flex:none}
     <h2>Mes musiques</h2><div class="grid wide" id="songs"></div>
   </section>
 
+  <section data-view="clip" hidden>
+    <h1>Clip musical</h1>
+    <div class="panel">
+      <b>1. La chanson</b>
+      <select id="clipSong" aria-label="Chanson"></select>
+      <label id="clipFileRow">Fichier MP3 ou AAC (10 Mo et 5 minutes au plus)<input type="file" id="clipFile" accept="audio/*,.mp3,.aac,.m4a"></label>
+      <b>2. Les deux chanteurs</b>
+      <div class="duo">
+        <label>Homme<input type="file" id="clipMan" accept="image/*"><img id="clipManView" alt="Photo du chanteur" hidden></label>
+        <label>Femme<input type="file" id="clipWoman" accept="image/*"><img id="clipWomanView" alt="Photo de la chanteuse" hidden></label>
+      </div>
+      <b>3. Qui chante quand</b>
+      <small>Lancez la chanson et touchez un bouton à chaque changement de voix.</small>
+      <audio id="clipAudio" controls preload="metadata"></audio>
+      <div class="who"><button type="button" data-who="homme">Homme</button><button type="button" data-who="femme">Femme</button><button type="button" data-who="duo">Duo</button><button type="button" data-who="instrumental">Instrumental</button></div>
+      <div id="clipMarks"></div>
+      <label>Format <select id="clipAspect"><option value="16:9">Horizontal (16:9)</option><option value="9:16">Vertical (9:16)</option><option value="1:1">Carré (1:1)</option></select></label>
+      <input id="clipTitle" placeholder="Titre du clip" aria-label="Titre du clip">
+      <label class="ok"><input type="checkbox" id="clipConsent"> Les deux personnes sont majeures et m'ont donné leur accord pour les faire chanter dans ce clip.</label>
+      <b id="clipPrice"></b>
+      <button class="gold" type="button" id="makeClip">Créer le clip</button>
+      <p class="msg" id="clipMsg"></p>
+    </div>
+    <h2>Mes clips</h2><div class="grid wide" id="clips"></div>
+  </section>
+
   <section data-view="montage" hidden>
     <h1>Montage intelligent</h1>
     <div class="panel">
@@ -455,6 +483,7 @@ const MENU = [['accueil', 'Accueil', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['nouveau
   ['photo', 'Studio Photo', 'M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
   ['voix', 'Voix & Narration', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3'],
   ['musique', 'Musique & Sons', 'M9 18V5l11-2v13M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM20 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z'],
+  ['clip', 'Clip musical', 'M3 8h18v12H3zM3 8l2-4 4 4M11 4l4 4M17 4l4 4M10 11l5 3-5 3z'],
   ['montage', 'Montage intelligent', 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6'],
   ['bibli', 'Bibliothèque média', 'M3 5h18v14H3zM3 17l6-6 5 5 3-3 4 4'], ['exports', 'Exports', 'M12 4v11M7 11l5 5 5-5M4 20h16'], null,
   ['abonnement', 'Abonnement', 'M6 4h12l4 6-10 11L2 10zM2 10h20', 1]];
@@ -554,7 +583,7 @@ const songItem = m => ({
     el('p', { textContent: m.prompt, style: 'white-space:pre-wrap' }), el('div', { className: 'row' }, m.file && link(`/musique/${m.file}`, m.file), button('Supprimer', () => remove('/api/musique/supprimer', m.id, 'cette musique'), 'danger'))); },
 });
 const filmItem = f => ({
-  del: '/api/montage/supprimer', id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo` : f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
+  del: '/api/montage/supprimer', id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo${f.cost ? ` · ${f.cost.toFixed(2)} $` : ''}` : f.progress || f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
   thumb: () => f.poster ? el('img', { src: `/montages/${f.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: f.file ? '▶ Film' : f.status }),
   show() { open(f.title, f.file && el('video', { src: `/montages/${f.file}`, controls: true, playsInline: true }), f.note && el('p', { className: 'msg', textContent: f.note }), f.error && el('p', { className: 'msg', textContent: f.error }),
     el('div', { className: 'row' }, f.file && link(`/montages/${f.file}`, f.file), button('Supprimer', () => remove('/api/montage/supprimer', f.id, 'ce film'), 'danger'))); },
@@ -699,7 +728,8 @@ function render() {
   const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem), songs = state.songs.map(songItem), films = state.films.map(filmItem);
   $('musicPrice').textContent = `Coût : ${songPrice().toFixed(2)} $`;
   if (view === 'musique') gallery('songs', songs);
-  if (view === 'montage') { renderMontage(); gallery('films', films); }
+  if (view === 'montage') { renderMontage(); gallery('films', films.filter((_, i) => state.films[i].kind !== 'clip')); }
+  if (view === 'clip') { renderClip(); gallery('clips', films.filter((_, i) => state.films[i].kind === 'clip')); }
   if (view === 'accueil') gallery('recent', [...videos, ...scripts, ...films].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4), 4);
   if (view === 'projets') { gallery('scripts', scripts); gallery('videos', videos); }
   if (view === 'photo') gallery('photos', photos);
@@ -1056,6 +1086,67 @@ $('makeImage').onclick = () => run($('makeImage'), 'msg', async () => {
   await useUrl(job.url); await load();
   return 'Image créée. Si elle vous convient, générez la vidéo ; sinon, créez-en une autre.';
 });
+// clip musical : la chanson, les deux photos, et les repères posés pendant l'écoute
+const clipData = { marks: [], man: null, woman: null, audio: null };
+const WHO = { homme: 'Homme', femme: 'Femme', duo: 'Duo', instrumental: 'Instrumental' };
+const at = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function clipCost() { // secondes de chant à générer, le duo compte double
+  const total = Math.min(300, $('clipAudio').duration || 0), marks = clipData.marks;
+  return marks.reduce((s, m, i) => s + (m.who === 'instrumental' ? 0 : Math.max(0, (marks[i + 1]?.at ?? total) - m.at) * (m.who === 'duo' ? 2 : 1)), 0) * (state?.clipRate || 0);
+}
+function renderClip() {
+  const select = $('clipSong'), ready = state.songs.filter(s => s.file);
+  const keys = ready.map(s => s.id).join();
+  if (select.dataset.keys !== keys || !select.options.length) {
+    const chosen = select.value;
+    select.replaceChildren(el('option', { value: '', textContent: 'Importer un fichier' }), ...ready.map(s => el('option', { value: s.id, textContent: s.title })));
+    select.value = ready.some(s => s.id === chosen) ? chosen : ''; select.dataset.keys = keys;
+  }
+  $('clipFileRow').hidden = !!select.value;
+  $('clipMarks').replaceChildren(...clipData.marks.map((m, i) => {
+    const erase = button('Retirer', () => { clipData.marks.splice(i, 1); render(); });
+    return el('div', { className: 'row mark' }, el('span', { textContent: `À partir de ${at(m.at)} : ${WHO[m.who]}` }), erase);
+  }));
+  const price = clipCost();
+  $('clipPrice').textContent = price ? `Coût estimé : ${price.toFixed(2)} $` : 'Coût : indiqué après les repères';
+}
+const readFile = file => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Fichier illisible.')); r.readAsDataURL(file); });
+function clipTrack(src) { clipData.marks = []; $('clipAudio').src = src; if (!src) $('clipAudio').removeAttribute('src'); render(); }
+$('clipSong').onchange = () => { clipData.audio = null; $('clipFile').value = ''; const s = state.songs.find(x => x.id === $('clipSong').value); clipTrack(s ? `/musique/${s.file}` : ''); };
+$('clipFile').onchange = async () => {
+  const file = $('clipFile').files[0]; clipData.audio = null; $('clipMsg').textContent = '';
+  if (!file) return clipTrack('');
+  if (file.size > 10e6) { $('clipFile').value = ''; clipTrack(''); $('clipMsg').textContent = 'Fichier trop gros (10 Mo max).'; return; }
+  clipData.audio = await readFile(file); clipTrack(clipData.audio);
+};
+$('clipAudio').onloadedmetadata = () => render();
+for (const [input, key] of [['clipMan', 'man'], ['clipWoman', 'woman']]) $(input).onchange = async () => {
+  const file = $(input).files[0], view = $(input + 'View'); clipData[key] = null; view.hidden = true;
+  if (!file) return;
+  try { // réduite sur le téléphone avant l'envoi
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+    const canvas = el('canvas', { width: Math.round(bitmap.width * k), height: Math.round(bitmap.height * k) });
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    view.src = clipData[key] = canvas.toDataURL('image/jpeg', 0.9); view.hidden = false;
+  } catch { $('clipMsg').textContent = 'Cette photo n’a pas pu être lue.'; }
+};
+for (const b of document.querySelectorAll('[data-who]')) b.onclick = () => {
+  if (!$('clipAudio').getAttribute('src')) { $('clipMsg').textContent = 'Choisissez d’abord la chanson.'; return; }
+  $('clipMsg').textContent = '';
+  const now = Math.round($('clipAudio').currentTime * 10) / 10;
+  clipData.marks = [...clipData.marks.filter(m => Math.abs(m.at - now) >= 1), { at: now, who: b.dataset.who }].sort((a, b) => a.at - b.at);
+  render();
+};
+$('makeClip').onclick = () => run($('makeClip'), 'clipMsg', async () => {
+  if (!$('clipSong').value && !clipData.audio) return 'Choisissez la chanson.';
+  if (!clipData.man || !clipData.woman) return 'Ajoutez les deux photos.';
+  if (!clipData.marks.some(m => m.who !== 'instrumental')) return 'Posez au moins un repère Homme, Femme ou Duo.';
+  if (!$('clipConsent').checked) return 'Cochez la case sur l’accord des chanteurs.';
+  if (!confirm(`Créer le clip ? Coût estimé : ${clipCost().toFixed(2)} $`)) return '';
+  $('clipAudio').pause();
+  await api('/api/clip', { title: $('clipTitle').value, song: $('clipSong').value, audio: clipData.audio, man: clipData.man, woman: clipData.woman, marks: clipData.marks, aspect: $('clipAspect').value, consent: true });
+  await load(); return 'Clip en cours : comptez plusieurs minutes. Il apparaîtra dans « Mes clips ».';
+});
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!Speech) $('mic').hidden = true;
 else $('mic').onclick = () => {
@@ -1073,6 +1164,7 @@ setInterval(async () => {
     const waiting = ['photos', 'songs', 'films'].filter(k => state[k].some(p => p.status === 'en cours'));
     if (waiting.length) { const now = await api('/api/etat'); changed = waiting.some(k => now[k].some(p => state[k].find(x => x.id === p.id)?.status !== p.status)); }
     for (const j of state.jobs.filter(j => j.status === 'en cours' && j.requestId)) changed = (await api('/api/sequence/' + j.id)).status !== 'en cours' || changed;
+    if (waiting.includes('films')) { const now = await api('/api/etat'); changed ||= now.films.some(f => state.films.find(x => x.id === f.id)?.progress !== f.progress); }
     if (changed) await load();
   } catch (e) { $('msg').textContent = e.message; }
   busy = false;
