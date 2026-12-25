@@ -549,26 +549,69 @@ for (const x of songs) if (x.status === 'en cours') x.status = 'interrompu';
 
 const clean = (v, n = 80) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
-async function writeLyrics({ theme, genre, language }) {
-  theme = clean(theme, 1000);
-  if (!theme) throw fail('Indiquez le thème de la chanson.');
-  if (!KEY) throw fail('Clé Grok absente : paroles impossibles.');
-  const data = await xai('/chat/completions', { model: TEXT_MODEL, messages: [
-    { role: 'system', content: `Tu es parolier. Écris des paroles originales en ${clean(language, 30) || 'français'}, style ${clean(genre) || 'libre'}, avec les balises [Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Refrain]. N'imite et ne cite aucune chanson existante. Réponds avec les paroles seules.` },
-    { role: 'user', content: theme },
-  ] }, 180000);
-  return { lyrics: data.choices[0].message.content.trim() };
+// Texte des chansons : le moteur le moins cher d'abord, Grok en secours.
+const lyricEngines = () => [
+  OPENAI_KEY && { url: OPENAI_URL + '/chat/completions', key: OPENAI_KEY, model: process.env.OPENAI_TEXT_MODEL || 'gpt-6-luna', reasoning_effort: 'low' },
+  GEMINI_KEY && { url: GEMINI_URL + '/openai/chat/completions', key: GEMINI_KEY, model: process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash-lite' },
+].filter(Boolean);
+
+async function lyricText(messages) {
+  for (const { url, key, ...params } of lyricEngines()) {
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...params, messages }), signal: AbortSignal.timeout(60000) });
+      const text = await r.text();
+      if (!r.ok) throw new Error(`${r.status} ${text.slice(0, 200)}`);
+      const out = JSON.parse(text).choices?.[0]?.message?.content?.trim();
+      if (out) return out;
+      throw new Error('réponse vide');
+    } catch (e) { console.error('Texte de chanson', params.model, e.message); } // on passe au moteur suivant
+  }
+  if (!KEY) throw fail('L’écriture par l’IA n’est pas disponible. Écrivez votre texte.');
+  const data = await xai('/chat/completions', { model: TEXT_MODEL, reasoning_effort: 'low', messages }, 180000);
+  return data.choices[0].message.content.trim();
 }
 
-function musicPrompt({ theme, lyrics, genre, mood, tempo, instruments, voice, language }) {
+const SINGERS = {
+  homme: 'voix d’homme', femme: 'voix de femme', duo: 'duo homme et femme qui se répondent et chantent ensemble sur les refrains',
+  'duo-hommes': 'duo de deux hommes', 'duo-femmes': 'duo de deux femmes', choeur: 'chœur mixte', 'soliste-choeur': 'un soliste et un chœur qui lui répond',
+};
+const DUOS = { duo: '« Homme », « Femme » ou « Ensemble »', 'duo-hommes': '« Voix 1 », « Voix 2 » ou « Ensemble »', 'duo-femmes': '« Voix 1 », « Voix 2 » ou « Ensemble »', 'soliste-choeur': '« Soliste » ou « Chœur »' };
+const PERFORMANCES = { chantee: 'texte entièrement chanté', parlee: 'texte entièrement parlé (voix parlée rythmée sur la musique, sans chant)', mixte: 'couplets parlés, refrains chantés' };
+const TIMBRES = ['grave', 'aiguë', 'douce', 'puissante', 'rauque', 'soul'];
+const OCCASIONS = ['anniversaire', 'mariage', 'hommage', 'louange', 'publicité', 'générique de film'];
+const LENGTHS = {
+  1: '[Couplet 1], [Refrain] : texte court', 2: '[Couplet 1], [Refrain], [Couplet 2], [Refrain]',
+  3: '[Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Refrain]',
+};
+
+async function writeLyrics({ theme, genre, language, mood, voice, performance, duration, occasion }) {
+  theme = clean(theme, 1000);
+  if (!theme) throw fail('Indiquez le thème de la chanson.');
+  const system = [`Tu es parolier. Écris un texte original en ${clean(language, 30) || 'français'}, style ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}.`,
+    OCCASIONS.includes(occasion) && `Occasion : ${occasion}.`,
+    `Structure, avec les balises : ${LENGTHS[duration] || LENGTHS[3]}.`,
+    performance === 'parlee' && 'Le texte sera dit à voix parlée, pas chanté.',
+    performance === 'mixte' && 'Les couplets seront parlés et les refrains chantés.',
+    DUOS[voice] && `Indique dans chaque balise qui chante, avec ${DUOS[voice]}, par exemple [Couplet 1 - ${DUOS[voice].split('»')[0].slice(2).trim()}].`,
+    'N’imite et ne cite aucune chanson existante. Réponds avec le texte seul.'].filter(Boolean).join(' ');
+  return { lyrics: await lyricText([{ role: 'system', content: system }, { role: 'user', content: theme }]) };
+}
+
+function musicPrompt({ theme, lyrics, genre, mood, tempo, instruments, voice, language, performance, timbre, backing, duration, occasion }) {
   const parts = [`Musique originale, genre ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
+  if (LENGTHS[duration]) parts.push(`Durée : environ ${duration} minute${duration > 1 ? 's' : ''}.`);
+  if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
   if (clean(instruments, 200)) parts.push(`Instruments : ${clean(instruments, 200)}.`);
   if (clean(theme, 500)) parts.push(`Thème : ${clean(theme, 500)}.`);
   if (voice === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
-    parts.push(`Chant : ${clean(voice, 40) || 'voix au choix'}, en ${clean(language, 30) || 'français'}.`);
+    parts.push(`Voix : ${SINGERS[voice] || 'au choix'}.`, `Interprétation : ${PERFORMANCES[performance] || PERFORMANCES.chantee}.`);
+    if (TIMBRES.includes(timbre)) parts.push(`Timbre de voix : ${timbre}.`);
+    if (backing && voice !== 'choeur' && voice !== 'soliste-choeur') parts.push('Avec des chœurs d’accompagnement.');
+    parts.push(`Langue : ${clean(language, 30) || 'français'}.`);
     const text = String(lyrics || '').trim().slice(0, 4000);
-    if (text) parts.push('Paroles à chanter :\n' + text);
+    if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure et qui chante : ne les prononce pas.\nLyrics:\n' + text);
   }
   return parts.join(' ');
 }
@@ -592,17 +635,23 @@ async function makeSong(item) {
   musicStore.save();
 }
 
-function newSong(body) {
+async function newSong(body) {
   if (!GEMINI_KEY) throw fail('La musique n’est pas configurée sur le serveur.');
-  if (!clean(body.theme) && !String(body.lyrics || '').trim()) throw fail('Indiquez un thème ou des paroles.');
+  const sung = body.voice !== 'instrumental';
+  let lyrics = sung ? String(body.lyrics || '').trim() : '';
+  if (sung && !lyrics && body.source === 'moi') throw fail('Écrivez votre texte, ou choisissez « L’IA écrit le texte ».');
+  if (!clean(body.theme) && !lyrics) throw fail('Indiquez un thème ou un texte.');
   const count = body.versions === '1' ? 1 : 2;
-  if (spentToday() + count * MUSIC_PRICE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
+  const capCheck = () => { if (spentToday() + count * MUSIC_PRICE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`); };
+  capCheck();
+  if (sung && !lyrics) lyrics = (await writeLyrics(body)).lyrics; // texte non préparé : l'IA l'écrit, commun aux deux versions
+  capCheck();
   const base = Date.now().toString(36);
   for (let i = 1; i <= count; i++) {
-    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt: musicPrompt(body), cost: MUSIC_PRICE, status: 'en cours' };
+    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt: musicPrompt({ ...body, lyrics }), cost: MUSIC_PRICE, status: 'en cours' };
     songs.unshift(item); makeSong(item);
   }
-  musicStore.save(); return { ok: true };
+  musicStore.save(); return { ok: true, lyrics };
 }
 
 // montage (ffmpeg) : plans normalisés un par un, puis assemblés et mixés
@@ -918,7 +967,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/voix/cloner') return send(200, await cloneVoice(body));
       if (url.pathname === '/api/voix/clone/supprimer') return send(200, await deleteClone(body));
       if (url.pathname === '/api/paroles') return send(200, await writeLyrics(body));
-      if (url.pathname === '/api/musique') return send(200, newSong(body));
+      if (url.pathname === '/api/musique') return send(200, await newSong(body));
       if (url.pathname === '/api/montage') return send(200, newFilm(body));
       const del = url.pathname.match(/^\/api\/(sequence|voix|scenario|musique|montage)\/supprimer$/);
       if (del) return send(200, remove(del[1], body));
