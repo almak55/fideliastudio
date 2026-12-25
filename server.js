@@ -550,6 +550,12 @@ const isLong = duration => ['4', '5'].includes(String(duration));
 const STUDIO_MODEL = process.env.ELEVENLABS_MUSIC_MODEL || 'music_v2_5';
 const STUDIO_RATE = 0.15; // $ par minute de musique
 const STUDIO_PROMPT_MAX = 4100; // limite du moteur
+// moteur « Scène » (ACE Music) : prix fixe par chanson, travail asynchrone qu'on vient relever
+const ACE_KEY = process.env.ACE_API_KEY || '';
+const ACE_URL = process.env.ACE_BASE_URL || 'https://api.acemusic.ai';
+const ACE_MODEL = process.env.ACE_MUSIC_MODEL || 'acemusic1.0';
+const ACE_PRICE = 0.12;
+const ACE_WAIT = Number(process.env.ACE_POLL_MS) || 5000;
 const musicStore = store('musique');
 const songs = musicStore.list;
 for (const x of songs) if (x.status === 'en cours') x.status = 'interrompu';
@@ -822,6 +828,109 @@ async function studioSong(item) {
   return { data: Buffer.from(await r.arrayBuffer()), ext: 'mp3' };
 }
 
+// consigne « Scène » : un descriptif en anglais (2 000 caractères au plus), les paroles à part
+const EN = {
+  joyeuse: 'joyful', 'émouvante': 'moving', 'épique': 'epic', calme: 'calm', 'mystérieuse': 'mysterious', solennelle: 'solemn', romantique: 'romantic', dansante: 'danceable',
+  lent: 'slow', 'modéré': 'mid', rapide: 'fast',
+  naturelle: 'natural', grave: 'deep', 'aiguë': 'high-pitched', douce: 'soft', puissante: 'powerful', rauque: 'husky', claire: 'clear', suave: 'velvety', soul: 'soulful',
+  rap: 'rapping (rhythmic spoken flow, no sung melody)', chantee: 'singing', parlee: 'speaking in rhythm, not singing', mixte: 'alternating speech and singing',
+  tout: 'the whole song', couplets: 'the verses', refrains: 'the choruses', pont: 'the bridge', animation: 'atalaku-style shout-outs and hype calls',
+  'français': 'French', anglais: 'English', espagnol: 'Spanish', italien: 'Italian', portugais: 'Portuguese', allemand: 'German', arabe: 'Arabic', 'créole haïtien': 'Haitian Creole', 'créole antillais': 'Antillean Creole',
+  lingala: 'Lingala', 'lari (Congo-Brazzaville)': 'Lari (Congo-Brazzaville)', 'kituba (munukutuba)': 'Kituba', tshiluba: 'Tshiluba', swahili: 'Swahili', wolof: 'Wolof', bambara: 'Bambara',
+  congolais: 'Congolese', ivoirien: 'Ivorian', camerounais: 'Cameroonian', 'sénégalais': 'Senegalese', 'nigérian': 'Nigerian', 'ghanéen': 'Ghanaian', 'sud-africain': 'South African', 'maghrébin': 'North African', 'africain francophone': 'Francophone African',
+  antillais: 'French Antillean', 'haïtien': 'Haitian', 'jamaïcain': 'Jamaican', 'américain': 'American', canadien: 'Canadian', 'québécois': 'Quebec', latino: 'Latino', 'brésilien': 'Brazilian', parisien: 'Parisian', marseillais: 'Marseille', belge: 'Belgian', suisse: 'Swiss', britannique: 'British', anglophone: 'English-speaker',
+  'guitare acoustique': 'acoustic guitar', 'guitare électrique': 'electric guitar', basse: 'bass guitar', batterie: 'drum kit', piano: 'piano', 'synthétiseur': 'synthesizer', percussions: 'percussion', saxophone: 'saxophone', trompette: 'trumpet', violon: 'violin', 'flûte': 'flute', 'orchestre à cordes': 'string orchestra',
+  'guitare solo (sebene)': 'sebene lead guitar', 'likembé (sanza)': 'likembe thumb piano', balafon: 'balafon', kora: 'kora', 'djembé': 'djembe', 'tam-tam ngoma': 'ngoma drum', lokole: 'lokole slit drum', 'tambour parleur': 'talking drum', ngoni: 'ngoni', shekere: 'shekere', maracas: 'maracas', 'cloche (ngongi)': 'ngongi iron bell',
+  congas: 'congas', bongos: 'bongos', timbales: 'timbales', 'tambour ka': 'gwo ka drum', 'ti-bwa': 'ti-bwa sticks', 'güiro': 'guiro', claves: 'claves', cowbell: 'cowbell', 'accordéon': 'accordion', 'tres cubain': 'Cuban tres', 'steel drum': 'steel drum', 'bandonéon': 'bandoneon',
+  trombone: 'trombone', 'section de cuivres': 'horn section', clarinette: 'clarinet', harmonica: 'harmonica', 'flûte de pan': 'pan flute', cornemuse: 'bagpipes', violoncelle: 'cello', contrebasse: 'double bass', harpe: 'harp', banjo: 'banjo', mandoline: 'mandolin', 'ukulélé': 'ukulele', oud: 'oud', sitar: 'sitar',
+  orgue: 'organ', 'orgue gospel': 'gospel organ', 'piano électrique': 'electric piano', 'boîte à rythmes': 'drum machine', 'basse 808': '808 bass', 'nappes électroniques': 'electronic pads',
+};
+const en = word => Object.hasOwn(EN, word) ? EN[word] : word;
+
+function sceneCaption({ genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, accent, language, languages }) {
+  const styles = [...new Set([clean(genre), clean(genre2)].filter(Boolean))];
+  const usual = styles.map(name => STYLE_GUIDE[name]?.[1]).filter(Boolean);
+  const bpm = usual.length ? Math.round(usual.reduce((a, b) => a + b, 0) / usual.length * (TEMPO_FACTOR[tempo] || 1)) : BPM[tempo] || 100;
+  const parts = [];
+  if (styles.length > 1) parts.push(mix === 'premier' ? `Mostly ${styles[0]} with touches of ${styles[1]}.` : mix === 'second' ? `Mostly ${styles[1]} with touches of ${styles[0]}.` : `Equal fusion of ${styles[0]} and ${styles[1]}.`);
+  for (const name of styles) parts.push(STYLE_GUIDE[name] ? `${STYLE_GUIDE[name][0]}.` : `Genre: ${name}.`);
+  parts.push(`${en(clean(mood)) || 'expressive'} mood, ${en(clean(tempo)) || 'mid'} tempo, steady ${bpm} BPM.`);
+  const chosen = clean(instruments, 600).split(',').map(x => x.trim()).filter(Boolean).map(en);
+  if (chosen.length) parts.push(`Instruments: ${chosen.join(', ')}; each one has its own moment, uncluttered mix.`);
+  if (vocal === 'instrumental') parts.push('Instrumental only, no vocals.');
+  else {
+    const spoken = languageList(languages, language), several = spoken.length > 1;
+    const group = `${choirType === 'hommes' ? 'male' : choirType === 'femmes' ? 'female' : 'mixed'} backing choir`;
+    if (vocal === 'choeur') parts.push(`Sung by a ${group}, no soloist.`);
+    else {
+      parts.push(singers(list, spoken).map(c => `${c.sex === 'Femme' ? 'Female' : 'Male'} singer, about ${c.age}, ${en(c.timbre)} voice, ${en(c.style)} on ${en(c.role)}${several ? `, only in ${c.languages.map(en).join(' and ')}` : ''}.`).join(' '));
+      parts.push(choir ? `A small ${group} ${choir === 'partout' ? 'throughout' : 'on the choruses'}.` : 'No choir.');
+    }
+    const church = styles.some(name => CHURCH.includes(name)) || (choir && ['gospel', 'chorale d’église'].includes(choirStyle));
+    if (!church) parts.push('Vocals in the tradition of this style, no gospel or church-choir delivery.');
+    parts.push(`Lyrics in ${spoken.map(en).join(' and ')}${clean(accent, 40) ? `, ${en(clean(accent, 40))} accent` : ''}, clear diction.`);
+  }
+  if (!styles.some(name => ELECTRO.includes(name))) parts.push('Real live musicians, natural acoustic timbres, human swing.');
+  parts.push('The song ends with a gentle instrumental fade-out.');
+  return parts.join(' ').slice(0, 2000);
+}
+
+function sceneRequest(body) {
+  const sung = body.vocal !== 'instrumental';
+  const written = sung ? String(body.lyrics || '').trim() : '';
+  const french = languageList(body.languages, body.language).includes('français');
+  const lyrics = written && englishTags(french ? diction(written) : written) + (/\[\s*outro/i.test(written) ? '' : '\n[Outro - instrumental, fade out]');
+  if (lyrics.length > 5000) throw fail('Texte trop long pour le moteur « Scène » : raccourcissez les paroles.');
+  return { caption: sceneCaption(body), lyrics };
+}
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+function aceError(item, status, text) {
+  console.error('Musique Scène', status, text.slice(0, 500));
+  if (status === 401 || status === 403) return new Error(`Moteur Scène : clé refusée (code ${status}). Vérifiez la clé ACE Music et son activation.`);
+  if (status === 402) return new Error('Moteur Scène : crédit insuffisant. Rechargez votre compte API ACE Music.');
+  return providerError('Moteur Scène', status, text);
+}
+
+async function sceneSong(item) {
+  const headers = { Authorization: `Bearer ${ACE_KEY}` };
+  const end = Date.now() + 20 * 60e3;
+  const params = { model: ACE_MODEL, caption: item.caption, duration_sec: item.seconds, formats: ['mp3'], ...(item.lyrics ? { lyrics: item.lyrics } : { instrumental: true }) };
+  // envoi : la même clé d'unicité évite d'être débité deux fois si l'on doit recommencer
+  let task;
+  for (let tries = 1; !task; tries++) {
+    const r = await fetch(ACE_URL + '/v1/tasks', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': `fidelia-${item.id}` },
+      body: JSON.stringify({ capability: 'song_generate', params }), signal: AbortSignal.timeout(60000) }).catch(e => ({ ok: false, status: 0, text: async () => e.message, headers: new Headers() }));
+    if (r.ok) { task = JSON.parse(await r.text()).task_id; break; }
+    const text = await r.text(), busy = r.status === 429 || r.status === 409; // file d'attente du compte : on patiente
+    if (Date.now() < end && (busy || ((r.status === 0 || r.status >= 500) && tries < 4))) { await pause(Number(r.headers.get('retry-after')) * 1000 || ACE_WAIT); continue; }
+    if (r.status && r.status < 500) item.cost = 0;
+    throw aceError(item, r.status, text);
+  }
+  if (!task) throw new Error('Moteur Scène : demande non enregistrée.');
+  item.task = task; musicStore.save();
+  while (Date.now() < end) {
+    await pause(ACE_WAIT);
+    const r = await fetch(`${ACE_URL}/v1/tasks/${encodeURIComponent(task)}`, { headers, signal: AbortSignal.timeout(60000) }).catch(() => null);
+    if (!r || r.status === 429 || r.status >= 500) continue; // coupure passagère : la tâche continue chez eux
+    const text = await r.text();
+    if (!r.ok) throw aceError(item, r.status, text);
+    const out = JSON.parse(text);
+    if (out.status === 'failed') {
+      item.cost = 0; // les tâches échouées ne sont pas facturées
+      console.error('Musique Scène', JSON.stringify(out.error));
+      throw new Error(`Moteur Scène : la génération a échoué${out.error?.retryable ? ', réessayez' : ' (demande peut-être refusée)'}.`);
+    }
+    if (out.status !== 'succeeded') continue;
+    const url = out.result?.songs?.[0]?.audio_url;
+    if (!url) throw new Error('Moteur Scène : aucun son reçu.');
+    const audio = await fetch(url, { signal: AbortSignal.timeout(180000) });
+    if (!audio.ok) throw new Error(`Moteur Scène : téléchargement impossible (code ${audio.status}).`);
+    return { data: Buffer.from(await audio.arrayBuffer()), ext: 'mp3' };
+  }
+  throw new Error('Moteur Scène : trop long, abandon après 20 minutes.');
+}
+
 async function lyriaSong(item) {
     const r = await fetch(GEMINI_URL + '/interactions', { method: 'POST',
       headers: { 'x-goog-api-key': GEMINI_KEY, 'Content-Type': 'application/json' },
@@ -836,7 +945,7 @@ async function lyriaSong(item) {
 
 async function makeSong(item) {
   try {
-    const audio = await (item.engine === 'studio' ? studioSong(item) : lyriaSong(item));
+    const audio = await ({ studio: studioSong, scene: sceneSong }[item.engine] || lyriaSong)(item);
     if (!item.deleted) {
       item.file = `chanson-${item.id}.${audio.ext}`;
       const file = path.join(musicStore.folder, item.file);
@@ -850,21 +959,24 @@ async function makeSong(item) {
 }
 
 async function newSong(body) {
-  const studio = body.quality === 'studio';
-  if (studio ? !ELEVEN_KEY : !GEMINI_KEY) throw fail('La musique n’est pas configurée sur le serveur.');
+  const studio = body.quality === 'studio', scene = body.quality === 'scene';
+  if (scene && !ACE_KEY) throw fail('Le moteur « Scène » n’est pas configuré : ajoutez la clé ACE Music (ACE_API_KEY) dans Render.');
+  if (!scene && !(studio ? ELEVEN_KEY : GEMINI_KEY)) throw fail('La musique n’est pas configurée sur le serveur.');
   const sung = body.vocal !== 'instrumental';
   let lyrics = sung ? String(body.lyrics || '').trim() : '';
   if (sung && !lyrics && body.source === 'moi') throw fail('Écrivez votre texte, ou choisissez « L’IA écrit le texte ».');
   if (!clean(body.theme) && !lyrics) throw fail('Indiquez un thème ou un texte.');
   const count = body.versions === '1' ? 1 : 2;
   const long = isLong(body.duration) || body.quality === 'superieure', minutes = LENGTHS[body.duration] ? Number(body.duration) : 3;
-  const price = studio ? Math.round(minutes * STUDIO_RATE * 100) / 100 : long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
+  const price = scene ? ACE_PRICE : studio ? Math.round(minutes * STUDIO_RATE * 100) / 100 : long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
   const capCheck = () => { if (spentToday() + count * price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`); };
   capCheck();
   if (sung && !lyrics) lyrics = (await writeLyrics(body)).lyrics; // texte non préparé : l'IA l'écrit, commun aux deux versions
   capCheck();
-  const prompt = studio ? studioPrompt({ ...body, lyrics }) : musicPrompt({ ...body, lyrics });
-  const engine = studio ? { engine: 'studio', length: minutes * 60000, instrumental: !sung } : {};
+  const request = scene && sceneRequest({ ...body, lyrics });
+  // « prompt » est ce que la fiche de la chanson affiche : descriptif puis paroles
+  const prompt = scene ? [request.caption, request.lyrics && `Lyrics:\n${request.lyrics}`].filter(Boolean).join('\n') : studio ? studioPrompt({ ...body, lyrics }) : musicPrompt({ ...body, lyrics });
+  const engine = scene ? { engine: 'scene', seconds: minutes * 60, ...request } : studio ? { engine: 'studio', length: minutes * 60000, instrumental: !sung } : {};
   const base = Date.now().toString(36);
   for (let i = 1; i <= count; i++) {
     const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt, long, ...engine, cost: price, status: 'en cours' };
@@ -1193,7 +1305,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
