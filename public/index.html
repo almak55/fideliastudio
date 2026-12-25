@@ -382,7 +382,8 @@ dialog.full>*{flex:none}
         <small id="textHint" class="sung"></small>
         <small class="sung">Un mot mal prononcé ? Écrivez-le comme il se dit, par exemple « famme » pour « femme ».</small>
         <div class="f"><span data-icon="spark">Qualité du son</span>
-          <select id="quality" aria-label="Qualité du son"><option value="standard">Standard</option><option value="superieure">Supérieure</option></select></div>
+          <select id="quality" aria-label="Qualité du son"><option value="standard">Standard</option><option value="superieure">Supérieure</option><option value="studio">Studio</option></select>
+          <small id="studioHint" hidden>Studio : un autre moteur, à l’essai, environ cinq fois plus cher.</small></div>
         <div class="f"><span data-icon="copies">Nombre de versions</span>
             <select id="versions" aria-label="Versions"><option value="2">2 versions</option><option value="1">1 version</option></select></div>
       </div>
@@ -775,7 +776,8 @@ $('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
   return v.verification ? 'Voix créée : ElevenLabs demande une vérification sur son site avant de l’utiliser.' : `Voix « ${v.name} » créée et sélectionnée.`;
 });
 $('voiceText').oninput = () => render();
-$('versions').onchange = $('songDuration').onchange = $('quality').onchange = render;
+$('versions').onchange = $('songDuration').onchange = render;
+$('quality').onchange = () => { $('studioHint').hidden = $('quality').value !== 'studio'; render(); };
 // instruments à cocher : les plus courants d'abord, puis par famille
 const INSTRUMENTS = {
   'Les plus utilisés': ['guitare acoustique', 'guitare électrique', 'basse', 'batterie', 'piano', 'synthétiseur', 'percussions', 'saxophone', 'trompette', 'violon', 'flûte', 'orchestre à cordes'],
@@ -803,7 +805,8 @@ const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, 
   mood: $('mood').value, tempo: $('tempo').value, vocal: $('vocal').value, singers: singerCards(), choir: $('choir').value, choirType: $('choirType').value, choirStyle: $('choirStyle').value, choirSize: $('choirSize').value, accent: $('accent').value === 'autre' ? $('accentOther').value : $('accent').value, instruments: [...instrumentList(), $('instruments').value.trim()].filter(Boolean).join(', '), versions: $('versions').value,
   source: $('textSource').value, occasion: $('occasion').value, duration: $('songDuration').value, quality: $('quality').value });
 $('genre2').append(...[...$('genre').children].map(option => option.cloneNode(true))); // mêmes styles pour le mélange
-const songPrice = () => $('versions').value * (Number($('songDuration').value) > 3 || $('quality').value === 'superieure' ? state.musicLongPrice : state.musicPrice);
+const songPrice = () => $('versions').value * ($('quality').value === 'studio' ? $('songDuration').value * state.studioRate
+  : Number($('songDuration').value) > 3 || $('quality').value === 'superieure' ? state.musicLongPrice : state.musicPrice);
 // icônes au trait, comme celles du menu
 const ICONS = {
   note: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',

@@ -547,6 +547,9 @@ const MUSIC_PRICE = 0.08; // $ par chanson
 const MUSIC_LONG_MODEL = process.env.LYRIA_LONG_MODEL || 'lyria-4';
 const MUSIC_LONG_PRICE = 0.10;
 const isLong = duration => ['4', '5'].includes(String(duration));
+const STUDIO_MODEL = process.env.ELEVENLABS_MUSIC_MODEL || 'music_v2_5';
+const STUDIO_RATE = 0.15; // $ par minute de musique
+const STUDIO_PROMPT_MAX = 4100; // limite du moteur
 const musicStore = store('musique');
 const songs = musicStore.list;
 for (const x of songs) if (x.status === 'en cours') x.status = 'interrompu';
@@ -683,7 +686,7 @@ const STYLE_GUIDE = { // description en anglais, la langue que le moteur musical
   'reggae': ['roots reggae: one-drop drums, offbeat guitar skank, prominent warm bass, organ bubble, laid-back vocals', 78],
   'soca': ['Trinidadian soca: fast driving festive groove, bright synth brass, energetic party vocals', 160],
   'reggaeton': ['reggaeton: dembow rhythm, deep bass, urban Latin vocal flow', 95],
-  'afrobeat': ['Nigerian afrobeat: long interlocking grooves, Tony-Allen style drumming, horn section, rhythm guitars', 110],
+  'afrobeat': ['Nigerian afrobeat: long interlocking grooves, loose polyrhythmic drumming, horn section, rhythm guitars', 110],
   'afrobeats': ['modern West African afrobeats: bouncy syncopated drums, mellow bass, plucked melodies, relaxed melodic solo vocals', 103],
   'salsa': ['salsa: clave, piano montuno, congas, timbales, tumbao bass, brass', 180],
   'bachata': ['Dominican bachata: arpeggiated requinto guitar, bongos, güira, romantic lead voice', 130],
@@ -750,7 +753,7 @@ const TAGS = { couplet: 'Verse', refrain: 'Chorus', pont: 'Bridge', introduction
   'chœur': 'choir', choeur: 'choir', ensemble: 'all voices', 'parlé': 'spoken', 'parlée': 'spoken', 'chanté': 'sung', 'chantée': 'sung', et: 'and', 'français': 'French', anglais: 'English' };
 const englishTags = text => text.replace(/\[[^\]]*\]/g, tag => tag.replace(/\p{L}+/gu, word => TAGS[word.toLowerCase()] || word));
 
-function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, languages, duration, occasion }) {
+function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, languages, duration, occasion }, compact = false) {
   const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) {
     const end = duration * 60 - (Number(duration) > 1 ? 20 : 12);
@@ -762,7 +765,8 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
   if (clean(instruments, 600)) parts.push(`Instruments : ${clean(instruments, 600)}.`);
   // avec des paroles, le thème est déjà dedans : répété ici, le moteur risque de le chanter
   if (clean(theme, 500) && (vocal === 'instrumental' || !String(lyrics || '').trim())) parts.push(`Thème : ${clean(theme, 500)}.`);
-  parts.push(character({ genre, genre2, instruments, vocal, choir, choirStyle }), arrangement({ instruments, tempo, genre, genre2, vocal }));
+  parts.push(character({ genre, genre2, instruments, vocal, choir, choirStyle }));
+  if (!compact) parts.push(arrangement({ instruments, tempo, genre, genre2, vocal })); // omis quand la place manque
   if (vocal === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
     const group = choirName(choirType, choirStyle, choirSize);
@@ -796,8 +800,29 @@ async function fadeOut(file) {
   } catch (e) { console.error('Fondu de fin', e.message); fs.rmSync(faded, { force: true }); } // on garde alors la chanson telle quelle
 }
 
-async function makeSong(item) {
-  try {
+// consigne pour le moteur « Studio » : raccourcie si nécessaire, sans jamais couper les paroles
+function studioPrompt(body) {
+  const full = musicPrompt(body);
+  const out = full.length <= STUDIO_PROMPT_MAX ? full : musicPrompt(body, true);
+  if (out.length > STUDIO_PROMPT_MAX) throw fail('Texte trop long pour le moteur « Studio » : raccourcissez les paroles.');
+  return out;
+}
+
+async function studioSong(item) {
+  const r = await fetch(ELEVEN_URL + '/v1/music?output_format=mp3_44100_128', { method: 'POST',
+    headers: { 'xi-api-key': ELEVEN_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model_id: STUDIO_MODEL, prompt: item.prompt, music_length_ms: item.length, ...(item.instrumental && { force_instrumental: true }) }),
+    signal: AbortSignal.timeout(600000) });
+  if (!r.ok) {
+    const text = await r.text();
+    if (r.status < 500) item.cost = 0;
+    if (r.status === 401 || r.status === 402 || r.status === 403) { console.error('Musique Studio', r.status, text.slice(0, 500)); throw new Error(`Moteur Studio : accès refusé (code ${r.status}). Vérifiez l’abonnement et l’autorisation « musique » de la clé.`); }
+    throw providerError('Moteur Studio', r.status, text);
+  }
+  return { data: Buffer.from(await r.arrayBuffer()), ext: 'mp3' };
+}
+
+async function lyriaSong(item) {
     const r = await fetch(GEMINI_URL + '/interactions', { method: 'POST',
       headers: { 'x-goog-api-key': GEMINI_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: item.long ? MUSIC_LONG_MODEL : MUSIC_MODEL, input: item.prompt }), signal: AbortSignal.timeout(300000) });
@@ -806,10 +831,16 @@ async function makeSong(item) {
     const out = JSON.parse(text);
     const audio = out.output_audio || (out.steps || []).flatMap(x => x.content || []).filter(c => c.type === 'audio').pop();
     if (!audio?.data) throw new Error('Lyria n’a renvoyé aucun son (demande peut-être refusée).');
+    return { data: Buffer.from(audio.data, 'base64'), ext: audio.mime_type === 'audio/wav' ? 'wav' : 'mp3' };
+}
+
+async function makeSong(item) {
+  try {
+    const audio = await (item.engine === 'studio' ? studioSong(item) : lyriaSong(item));
     if (!item.deleted) {
-      item.file = `chanson-${item.id}.${audio.mime_type === 'audio/wav' ? 'wav' : 'mp3'}`;
+      item.file = `chanson-${item.id}.${audio.ext}`;
       const file = path.join(musicStore.folder, item.file);
-      fs.writeFileSync(file, Buffer.from(audio.data, 'base64'));
+      fs.writeFileSync(file, audio.data);
       await fadeOut(file);
       if (item.deleted) fs.rmSync(file, { force: true }); // supprimée pendant le fondu
     }
@@ -819,20 +850,24 @@ async function makeSong(item) {
 }
 
 async function newSong(body) {
-  if (!GEMINI_KEY) throw fail('La musique n’est pas configurée sur le serveur.');
+  const studio = body.quality === 'studio';
+  if (studio ? !ELEVEN_KEY : !GEMINI_KEY) throw fail('La musique n’est pas configurée sur le serveur.');
   const sung = body.vocal !== 'instrumental';
   let lyrics = sung ? String(body.lyrics || '').trim() : '';
   if (sung && !lyrics && body.source === 'moi') throw fail('Écrivez votre texte, ou choisissez « L’IA écrit le texte ».');
   if (!clean(body.theme) && !lyrics) throw fail('Indiquez un thème ou un texte.');
   const count = body.versions === '1' ? 1 : 2;
-  const long = isLong(body.duration) || body.quality === 'superieure', price = long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
+  const long = isLong(body.duration) || body.quality === 'superieure', minutes = LENGTHS[body.duration] ? Number(body.duration) : 3;
+  const price = studio ? Math.round(minutes * STUDIO_RATE * 100) / 100 : long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
   const capCheck = () => { if (spentToday() + count * price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`); };
   capCheck();
   if (sung && !lyrics) lyrics = (await writeLyrics(body)).lyrics; // texte non préparé : l'IA l'écrit, commun aux deux versions
   capCheck();
+  const prompt = studio ? studioPrompt({ ...body, lyrics }) : musicPrompt({ ...body, lyrics });
+  const engine = studio ? { engine: 'studio', length: minutes * 60000, instrumental: !sung } : {};
   const base = Date.now().toString(36);
   for (let i = 1; i <= count; i++) {
-    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt: musicPrompt({ ...body, lyrics }), long, cost: price, status: 'en cours' };
+    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt, long, ...engine, cost: price, status: 'en cours' };
     songs.unshift(item); makeSong(item);
   }
   musicStore.save(); return { ok: true, lyrics };
@@ -1158,7 +1193,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
