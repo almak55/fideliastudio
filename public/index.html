@@ -883,7 +883,7 @@ const songChoice = () => {
   $('lyrics').placeholder = mine ? 'Écrivez ou collez votre texte. Indiquez qui chante : [Homme], [Femme]…' : "Laissez vide : l'IA écrit le texte à la création";
 };
 // le texte dépend des réglages : on signale un texte écrit avant qu'ils changent
-const TEXT_LINES = { 1: '10 à 12', 2: '20 à 24', 3: '30 à 36', 4: '40 à 46', 5: '48 à 56' };
+const TEXT_LINES = { 1: '6 à 8', 2: '14 à 18', 3: '22 à 28', 4: '30 à 36', 5: '38 à 44' };
 const textSettings = () => ['genre2', 'genre2Other', 'mix', 'genreOther', 'songDuration', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'occasion', 'mood'].map(id => $(id).value).join('|') + JSON.stringify([languages, singerCards()]);
 let writtenFor = '';
 const staleText = () => $('textSource').value === 'ia' && $('vocal').value !== 'instrumental' && !!writtenFor && !!$('lyrics').value.trim() && writtenFor !== textSettings();

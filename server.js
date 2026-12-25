@@ -625,7 +625,7 @@ function styleName(genre, genre2, mix) {
 }
 
 // longueur du texte visée selon la durée (en comptant les passages instrumentaux)
-const SIZES = { 1: [12, 70], 2: [24, 150], 3: [36, 230], 4: [46, 300], 5: [56, 370] };
+const SIZES = { 1: [8, 45], 2: [18, 110], 3: [28, 170], 4: [36, 230], 5: [44, 290] }; // [lignes, mots] : il reste de la place pour l’introduction, les solos et la fin
 
 async function writeLyrics({ theme, genre, genre2, mix, language, languages, mood, vocal, singers: list, choir, choirType, choirStyle, choirSize, duration, occasion }) {
   theme = clean(theme, 1000);
@@ -701,7 +701,12 @@ const englishTags = text => text.replace(/\[[^\]]*\]/g, tag => tag.replace(/\p{L
 
 function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, languages, duration, occasion }) {
   const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
-  if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
+  if (LENGTHS[duration]) {
+    const end = duration * 60 - (Number(duration) > 1 ? 20 : 12);
+    parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; termine vers ${duration}:00, jamais net ni au milieu d’une phrase.`,
+      vocal === 'instrumental' ? `Conclusion à partir de ${clock(end)} : les instruments s’éteignent en fondu.`
+        : `Le chant se termine vers ${clock(end)}, dernière phrase entière ; ensuite les instruments seuls concluent en fondu.`);
+  }
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
   if (clean(instruments, 600)) parts.push(`Instruments : ${clean(instruments, 600)}.`);
   // avec des paroles, le thème est déjà dedans : répété ici, le moteur risque de le chanter
@@ -720,9 +725,24 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
     const written = String(lyrics || '').trim().slice(0, 4000), french = spoken.includes('français');
     const text = englishTags(french ? diction(written) : written);
     if (french) parts.push('Français chanté avec une diction claire et une prononciation standard.');
-    if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure, qui chante et en quelle langue : ne les prononce pas.\nLyrics:\n' + text);
+    if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure, qui chante et en quelle langue : ne les prononce pas.\nLyrics:\n' + text
+      + (/\[\s*outro/i.test(text) ? '' : '\n[Outro - instrumental, fade out]'));
   }
   return parts.join(' ');
+}
+
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+// fin garantie : les dernières secondes du fichier baissent en fondu, même si le moteur a terminé net
+const FADE_SECONDS = 6;
+async function fadeOut(file) {
+  if (!HAS_FFMPEG) return;
+  const { duration } = await probe(file);
+  if (duration < 20) return;
+  const faded = file.replace(/(\.\w+)$/, '-fondu$1');
+  try {
+    await ffmpeg(['-i', file, '-af', `afade=t=out:st=${(duration - FADE_SECONDS).toFixed(2)}:d=${FADE_SECONDS}`, ...(file.endsWith('.mp3') ? ['-b:a', '192k'] : []), faded]);
+    fs.renameSync(faded, file);
+  } catch (e) { console.error('Fondu de fin', e.message); fs.rmSync(faded, { force: true }); } // on garde alors la chanson telle quelle
 }
 
 async function makeSong(item) {
@@ -737,7 +757,10 @@ async function makeSong(item) {
     if (!audio?.data) throw new Error('Lyria n’a renvoyé aucun son (demande peut-être refusée).');
     if (!item.deleted) {
       item.file = `chanson-${item.id}.${audio.mime_type === 'audio/wav' ? 'wav' : 'mp3'}`;
-      fs.writeFileSync(path.join(musicStore.folder, item.file), Buffer.from(audio.data, 'base64'));
+      const file = path.join(musicStore.folder, item.file);
+      fs.writeFileSync(file, Buffer.from(audio.data, 'base64'));
+      await fadeOut(file);
+      if (item.deleted) fs.rmSync(file, { force: true }); // supprimée pendant le fondu
     }
     item.status = 'prête';
   } catch (e) { item.status = 'échec'; item.error = e.message; }
