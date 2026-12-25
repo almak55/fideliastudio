@@ -683,6 +683,17 @@ function arrangement({ instruments, tempo, genre2, vocal }) {
   return lines.join(' ');
 }
 
+// mots français que le moteur lit comme ils s'écrivent : on les lui donne comme ils se disent (le texte affiché ne change pas)
+const DICTION = [['femme(s?)', 'famme$1'], ['monsieur', 'meussieu'], ['messieurs', 'méssieu'], ['fils', 'fisse'], ['oignon(s?)', 'ognon$1'],
+  ['automne(s?)', 'autonne$1'], ['solennel(le)?(s?)', 'solanel$1$2'], ['(\\p{L}*)emment', '$1amment']];
+function diction(text) {
+  return text.split(/(\[[^\]]*\])/).map((part, i) => i % 2 ? part : DICTION.reduce((out, [word, said]) => // les balises [entre crochets] restent intactes
+    out.replace(new RegExp(`(?<!\\p{L})${word}(?!\\p{L})`, 'giu'), (found, ...groups) => {
+      const spelt = said.replace(/\$(\d)/g, (_, n) => groups[n - 1] || '');
+      return found[0] === found[0].toUpperCase() ? spelt[0].toUpperCase() + spelt.slice(1) : spelt;
+    }), part)).join('');
+}
+
 function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, languages, duration, occasion }) {
   const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
@@ -700,7 +711,9 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
       if (choir) parts.push(`Avec un ${group} ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.`);
     }
     parts.push(`${several ? `Chanson multilingue, langues : ${joined(spoken)}` : `Langue : ${spoken[0]}`}${ACCENTS.includes(accent) ? `, accent ${accent}` : ''}.`);
-    const text = String(lyrics || '').trim().slice(0, 4000);
+    const written = String(lyrics || '').trim().slice(0, 4000), french = spoken.includes('français');
+    const text = french ? diction(written) : written;
+    if (french) parts.push('Français chanté avec une diction claire et une prononciation standard.');
     if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure, qui chante et en quelle langue : ne les prononce pas.\nLyrics:\n' + text);
   }
   return parts.join(' ');
