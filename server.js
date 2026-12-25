@@ -577,13 +577,12 @@ async function lyricText(messages) {
 }
 
 // interprètes : chacun a sa fiche (voix, âge, timbre, manière et moment d'intervention)
-const STYLES = { chantee: 'chante', parlee: 'parle (voix parlée en rythme, sans chanter)', mixte: 'alterne voix parlée et chant' };
+const STYLES = { rap: 'rappe (débit parlé et rythmé, sans mélodie chantée)', chantee: 'chante', parlee: 'parle (voix parlée en rythme, sans chanter)', mixte: 'alterne voix parlée et chant' };
 const TIMBRES = ['naturelle', 'grave', 'aiguë', 'douce', 'puissante', 'rauque', 'claire', 'suave', 'soul'];
 const ROLES = { tout: 'toute la chanson', couplets: 'les couplets', refrains: 'les refrains', pont: 'le pont', animation: 'les animations et relances, à la manière d’un atalaku' };
 const CHOIRS = { mixte: 'chœur mixte', hommes: 'chœur d’hommes', femmes: 'chœur de femmes' };
 const CHOIR_STYLES = ['gospel', 'traditionnel africain', 'chorale d’église', 'lyrique', 'harmonies pop', 'rumba (appel et réponse)'];
-const ACCENTS = ['congolais', 'ivoirien', 'camerounais', 'antillais', 'parisien'];
-const choirName = (type, style, size) => `${size === 'petit' ? 'petit ' : ''}${CHOIRS[type] || CHOIRS.mixte}${size === 'petit' ? ' de 3 ou 4 choristes' : ''}${CHOIR_STYLES.includes(style) ? `, style ${style},` : ''}`;
+const choirName = (type, style, size) => `${size === 'petit' ? 'petit ' : ''}${CHOIRS[type] || CHOIRS.mixte}${size === 'petit' ? ' de 3 ou 4 choristes' : ''}${CHOIR_STYLES.includes(style) ? `, style ${style},` : ', qui chante à la manière du style de la chanson,'}`;
 
 // langues de la chanson : 4 au plus, « français » par défaut (l'ancien champ unique reste accepté)
 function languageList(list, single) {
@@ -658,12 +657,64 @@ const ROLES_INSTRUMENTS = {
 };
 const BPM = { lent: 75, 'modéré': 100, rapide: 125 };
 
-function arrangement({ instruments, tempo, genre2, vocal }) {
+const STYLE_GUIDE = { // description en anglais, la langue que le moteur musical suit le mieux ; [texte, BPM habituel]
+  'rumba congolaise': ['classic Congolese rumba from Kinshasa and Brazzaville, not Cuban rumba and not salsa: interlocking clean electric guitars with fingerpicked arpeggios (rhythm, mi-solo and lead), round melodic electric bass, soft drum kit with rim clicks and steady hi-hat, congas, relaxed swaying groove; smooth tender crooning lead voices harmonising in thirds; no piano montuno, no salsa clave, no Latin brass', 100],
+  'soukous': ['Congolese soukous: bright fast interlocking guitars, long sebene guitar solo, steady driving kick, high smooth voices', 128],
+  'ndombolo': ['Congolese ndombolo: energetic sebene guitars, driving snare pattern, shouted atalaku hype calls', 132],
+  'coupé-décalé': ['Ivorian coupé-décalé: punchy electronic percussion, looping guitar riffs, party hype chants', 128],
+  'makossa': ['Cameroonian makossa: prominent fluid syncopated bass, steady kick, bright guitars and short brass stabs', 115],
+  'bikutsi': ['Cameroonian bikutsi: fast 6/8 rhythm, muted balafon-like electric guitar, insistent percussion', 135],
+  'mbalax': ['Senegalese mbalax: sabar and tama talking drums, syncopated guitars, expressive high voice', 120],
+  'semba': ['Angolan semba: lively acoustic guitars, dikanza scraper, congas, joyful swing', 118],
+  'highlife': ['Ghanaian highlife: bright rippling guitar lines, bell pattern, warm horns', 112],
+  'kizomba': ['Angolan kizomba: slow sensual groove, soft kick with syncopated snare, warm deep bass, intimate close vocals', 92],
+  'zouk': ['French Antillean zouk: tight danceable kick and snare groove, ti-bwa pattern, guitar skank, bright keyboards and horn stabs, Caribbean vocal phrasing', 120],
+  'zouk love': ['slow romantic Antillean zouk love: soft steady groove, warm pads, round bass, breathy intimate vocals', 88],
+  'kompas haïtien': ['Haitian kompas direct: steady mid-tempo groove with cowbell and cymbal pattern, smooth chorused lead guitar, rich keyboards and horns, relaxed Creole phrasing', 105],
+  'biguine': ['Martinique biguine: swinging clarinet, banjo or guitar, light percussion, vintage dance-band feel', 110],
+  'gnawa': ['Moroccan gnawa: guembri bass lute, qraqeb castanets, trance-like call and response', 95],
+  'amapiano': ['South African amapiano: deep log drum bass, shakers, airy jazzy piano chords', 112],
+  'rap': ['hip-hop rap: hard drums, deep bass, sparse loop; verses are rapped, dry close-miked rhythmic flow, no melodic singing and no sung harmonies in the verses', 92],
+  'trap': ['trap: booming 808 bass, rapid hi-hat rolls, sparse dark melody; rapped flow, dry close voice', 140],
+  'drill': ['drill: sliding 808 bass, syncopated hi-hats, cold minimal melody; tight aggressive rapped flow', 142],
+  'slam': ['French slam poetry: spoken word over a minimal intimate backing, never sung', 80],
+  'R&B': ['contemporary R&B: smooth laid-back groove, warm electric piano, round bass, intimate silky solo vocals', 90],
+  'dancehall': ['Jamaican dancehall: punchy digital riddim, syncopated kick and snare, deep bass, rhythmic toasting delivery', 100],
+  'reggae': ['roots reggae: one-drop drums, offbeat guitar skank, prominent warm bass, organ bubble, laid-back vocals', 78],
+  'soca': ['Trinidadian soca: fast driving festive groove, bright synth brass, energetic party vocals', 160],
+  'reggaeton': ['reggaeton: dembow rhythm, deep bass, urban Latin vocal flow', 95],
+  'afrobeat': ['Nigerian afrobeat: long interlocking grooves, Tony-Allen style drumming, horn section, rhythm guitars', 110],
+  'afrobeats': ['modern West African afrobeats: bouncy syncopated drums, mellow bass, plucked melodies, relaxed melodic solo vocals', 103],
+  'salsa': ['salsa: clave, piano montuno, congas, timbales, tumbao bass, brass', 180],
+  'bachata': ['Dominican bachata: arpeggiated requinto guitar, bongos, güira, romantic lead voice', 130],
+  'pop': ['modern pop: clear punchy production, catchy lead vocal, tight drums and bass', 110],
+};
+const ELECTRO = ['amapiano', 'afro house', 'électro', 'house', 'trap', 'drill', 'coupé-décalé', 'reggaeton', 'dancehall', 'disco', 'afrobeats'];
+const CHURCH = ['gospel', 'gospel africain', 'louange et adoration', 'cantique'];
+const TEMPO_FACTOR = { lent: 0.85, 'modéré': 1, rapide: 1.15 };
+
+// caractère du style, manière de chanter et réalisme du son
+function character({ genre, genre2, instruments, vocal, choir, choirStyle }) {
+  const styles = [clean(genre), clean(genre2)].filter(Boolean), lines = [];
+  for (const name of styles) if (STYLE_GUIDE[name]) lines.push(`Style ${name} : ${STYLE_GUIDE[name][0]}.`);
+  const church = styles.some(name => CHURCH.includes(name)) || (choir && ['gospel', 'chorale d’église'].includes(choirStyle));
+  if (vocal !== 'instrumental' && !church) lines.push('Chant dans la tradition vocale de ce style, sans manière gospel ni chorale d’église.');
+  if (vocal === 'chanteurs' && !choir) lines.push('Aucun chœur : uniquement les voix décrites, proches et naturelles.');
+  const synthetic = styles.some(name => ELECTRO.includes(name)) || /synthé|boîte à rythmes|808|électronique/.test(instruments || '');
+  lines.push(synthetic ? 'Production soignée et chaleureuse, avec la dynamique d’un jeu humain.'
+    : 'Son organique : de vrais musiciens qui jouent ensemble en studio, timbres naturels, nuances et léger swing humain, pas de sons synthétiques ou MIDI.');
+  return lines.join(' ');
+}
+
+function arrangement({ instruments, tempo, genre, genre2, vocal }) {
   const chosen = clean(instruments, 600).split(',').map(x => x.trim()).filter(Boolean);
   const role = name => Object.keys(ROLES_INSTRUMENTS).find(r => ROLES_INSTRUMENTS[r].includes(name)) || 'accompagnement';
   const of = r => chosen.filter(name => role(name) === r), list = names => names.join(', ');
   const sung = vocal !== 'instrumental', solos = of('solistes');
-  const lines = [`Arrangement clair et aéré, peu d’instruments à la fois, un seul tempo stable d’environ ${BPM[tempo] || 100} BPM.`];
+  // tempo habituel du style (moyenne s'il y en a deux), ralenti ou accéléré selon le réglage
+  const usual = [genre, genre2].map(name => STYLE_GUIDE[clean(name)]?.[1]).filter(Boolean);
+  const bpm = usual.length ? Math.round(usual.reduce((a, b) => a + b, 0) / usual.length * (TEMPO_FACTOR[tempo] || 1)) : BPM[tempo] || 100;
+  const lines = [`Arrangement clair et aéré, peu d’instruments à la fois, un seul tempo stable d’environ ${bpm} BPM.`];
   if (clean(genre2)) lines.push('Les deux styles partagent ce tempo et une seule rythmique.');
   lines.push('Rythme : chaque percussion garde la même place dans la mesure du début à la fin ; grosse caisse régulière selon le style.');
   if (of('rythme').length) lines.push(`Base rythmique (${list(of('rythme'))}) : nette, sans roulements permanents.`);
@@ -678,7 +729,7 @@ function arrangement({ instruments, tempo, genre2, vocal }) {
       + (solos.length > 3 ? ` Courtes réponses après les refrains : ${list(solos.slice(3))}.` : '')
       + (sung ? ' Ils se taisent pendant le chant.' : ''));
   }
-  lines.push('Progression : introduction avec peu d’instruments, couplets dépouillés, refrains plus pleins, fin qui s’allège.');
+  lines.push('Progression : introduction avec peu d’instruments, couplets dépouillés, refrains avec plus d’instruments, fin qui s’allège.');
   lines.push(sung ? 'Mixage : la voix devant, toujours intelligible ; aucun instrument ne la couvre.' : 'Mixage : une seule mélodie au premier plan à la fois.');
   return lines.join(' ');
 }
@@ -711,7 +762,7 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
   if (clean(instruments, 600)) parts.push(`Instruments : ${clean(instruments, 600)}.`);
   // avec des paroles, le thème est déjà dedans : répété ici, le moteur risque de le chanter
   if (clean(theme, 500) && (vocal === 'instrumental' || !String(lyrics || '').trim())) parts.push(`Thème : ${clean(theme, 500)}.`);
-  parts.push(arrangement({ instruments, tempo, genre2, vocal }));
+  parts.push(character({ genre, genre2, instruments, vocal, choir, choirStyle }), arrangement({ instruments, tempo, genre, genre2, vocal }));
   if (vocal === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
     const group = choirName(choirType, choirStyle, choirSize);
@@ -721,7 +772,7 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
       parts.push(`Interprètes. ${singers(list, spoken).map(c => describe(c, several)).join(' ; ')}.`);
       if (choir) parts.push(`Avec un ${group} ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.`);
     }
-    parts.push(`${several ? `Chanson multilingue, langues : ${joined(spoken)}` : `Langue : ${spoken[0]}`}${ACCENTS.includes(accent) ? `, accent ${accent}` : ''}.`);
+    parts.push(`${several ? `Chanson multilingue, langues : ${joined(spoken)}` : `Langue : ${spoken[0]}`}${clean(accent, 40) ? `, accent ${clean(accent, 40)}` : ''}.`);
     const written = String(lyrics || '').trim().slice(0, 4000), french = spoken.includes('français');
     const text = englishTags(french ? diction(written) : written);
     if (french) parts.push('Français chanté avec une diction claire et une prononciation standard.');
@@ -774,7 +825,7 @@ async function newSong(body) {
   if (sung && !lyrics && body.source === 'moi') throw fail('Écrivez votre texte, ou choisissez « L’IA écrit le texte ».');
   if (!clean(body.theme) && !lyrics) throw fail('Indiquez un thème ou un texte.');
   const count = body.versions === '1' ? 1 : 2;
-  const long = isLong(body.duration), price = long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
+  const long = isLong(body.duration) || body.quality === 'superieure', price = long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
   const capCheck = () => { if (spentToday() + count * price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`); };
   capCheck();
   if (sung && !lyrics) lyrics = (await writeLyrics(body)).lyrics; // texte non préparé : l'IA l'écrit, commun aux deux versions
