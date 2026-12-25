@@ -576,13 +576,28 @@ async function lyricText(messages) {
   return data.choices[0].message.content.trim();
 }
 
-const SINGERS = {
-  homme: 'voix d’homme', femme: 'voix de femme', duo: 'duo homme et femme qui se répondent et chantent ensemble sur les refrains',
-  'duo-hommes': 'duo de deux hommes', 'duo-femmes': 'duo de deux femmes', choeur: 'chœur mixte', 'soliste-choeur': 'un soliste et un chœur qui lui répond',
-};
-const DUOS = { duo: '« Homme », « Femme » ou « Ensemble »', 'duo-hommes': '« Voix 1 », « Voix 2 » ou « Ensemble »', 'duo-femmes': '« Voix 1 », « Voix 2 » ou « Ensemble »', 'soliste-choeur': '« Soliste » ou « Chœur »' };
-const PERFORMANCES = { chantee: 'texte entièrement chanté', parlee: 'texte entièrement parlé (voix parlée rythmée sur la musique, sans chant)', mixte: 'couplets parlés, refrains chantés' };
-const TIMBRES = ['grave', 'aiguë', 'douce', 'puissante', 'rauque', 'soul'];
+// interprètes : chacun a sa fiche (voix, âge, timbre, manière et moment d'intervention)
+const STYLES = { chantee: 'chante', parlee: 'parle (voix parlée en rythme, sans chanter)', mixte: 'alterne voix parlée et chant' };
+const TIMBRES = ['naturelle', 'grave', 'aiguë', 'douce', 'puissante', 'rauque', 'claire', 'suave', 'soul'];
+const ROLES = { tout: 'toute la chanson', couplets: 'les couplets', refrains: 'les refrains', pont: 'le pont', animation: 'les animations et relances, à la manière d’un atalaku' };
+const CHOIRS = { mixte: 'chœur mixte', hommes: 'chœur d’hommes', femmes: 'chœur de femmes' };
+const CHOIR_STYLES = ['gospel', 'traditionnel africain', 'chorale d’église', 'lyrique', 'harmonies pop', 'rumba (appel et réponse)'];
+const ACCENTS = ['congolais', 'ivoirien', 'camerounais', 'antillais', 'parisien'];
+const choirName = (type, style, size) => `${size === 'petit' ? 'petit ' : ''}${CHOIRS[type] || CHOIRS.mixte}${size === 'petit' ? ' de 3 ou 4 choristes' : ''}${CHOIR_STYLES.includes(style) ? `, style ${style},` : ''}`;
+
+function singers(list) {
+  const cards = (Array.isArray(list) && list.length ? list : [{}]).slice(0, 4).map(x => ({
+    sex: x?.sex === 'femme' ? 'Femme' : 'Homme', style: Object.hasOwn(STYLES, x?.style) ? x.style : 'chantee',
+    age: Math.min(80, Math.max(18, Math.round(Number(x?.age)) || 25)),
+    timbre: TIMBRES.includes(x?.timbre) ? x.timbre : 'naturelle', role: Object.hasOwn(ROLES, x?.role) ? x.role : 'tout',
+  }));
+  return cards.map(c => {
+    const same = cards.filter(x => x.sex === c.sex);
+    return { ...c, name: same.length > 1 ? `${c.sex} ${same.indexOf(c) + 1}` : c.sex };
+  });
+}
+const describe = c => `${c.name} : ${c.sex.toLowerCase()} d’environ ${c.age} ans, voix ${c.timbre}, ${STYLES[c.style]}, intervient sur ${ROLES[c.role]}`;
+
 const OCCASIONS = ['anniversaire', 'mariage', 'hommage', 'louange', 'publicité', 'générique de film'];
 const LENGTHS = {
   1: '[Couplet 1], [Refrain] : texte court', 2: '[Couplet 1], [Refrain], [Couplet 2], [Refrain]',
@@ -594,32 +609,39 @@ const LENGTHS = {
 // longueur du texte visée selon la durée (en comptant les passages instrumentaux)
 const SIZES = { 1: [12, 70], 2: [24, 150], 3: [36, 230], 4: [46, 300], 5: [56, 370] };
 
-async function writeLyrics({ theme, genre, language, mood, voice, performance, duration, occasion }) {
+async function writeLyrics({ theme, genre, language, mood, vocal, singers: list, choir, choirType, choirStyle, choirSize, duration, occasion }) {
   theme = clean(theme, 1000);
   if (!theme) throw fail('Indiquez le thème de la chanson.');
+  const cast = singers(list), group = choirName(choirType, choirStyle, choirSize);
+  if (vocal === 'instrumental') throw fail('Un morceau instrumental n’a pas de texte.');
+  const names = [...cast.map(c => c.name), choir && 'Chœur', cast.length > 1 && 'Ensemble'].filter(Boolean);
+  const who = vocal === 'choeur' ? `Le texte est interprété par un ${group}, sans soliste.`
+    : `Interprètes. ${cast.map(describe).join(' ; ')}.${choir ? ` Un ${group} intervient ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.` : ''} `
+      + `Respecte ces rôles et indique dans chaque balise qui intervient (${names.map(n => `« ${n} »`).join(', ')}), par exemple [Couplet 1 - ${cast[0].name}] ; ajoute « parlé » dans la balise quand le passage est parlé.`;
   const system = [`Tu es parolier. Écris un texte original en ${clean(language, 30) || 'français'}, style ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}.`,
     OCCASIONS.includes(occasion) && `Occasion : ${occasion}.`,
     `Structure, avec les balises : ${LENGTHS[duration] || LENGTHS[3]}.`,
     `La chanson dure ${SIZES[duration] ? duration : 3} minute(s) : écris environ ${(SIZES[duration] || SIZES[3])[0]} lignes, ${(SIZES[duration] || SIZES[3])[1]} mots au total, pas davantage, refrains répétés compris.`,
-    performance === 'parlee' && 'Le texte sera dit à voix parlée, pas chanté.',
-    performance === 'mixte' && 'Les couplets seront parlés et les refrains chantés.',
-    DUOS[voice] && `Indique dans chaque balise qui chante, avec ${DUOS[voice]}, par exemple [Couplet 1 - ${DUOS[voice].split('»')[0].slice(2).trim()}].`,
+    who,
     'N’imite et ne cite aucune chanson existante. Réponds avec le texte seul.'].filter(Boolean).join(' ');
   return { lyrics: await lyricText([{ role: 'system', content: system }, { role: 'user', content: theme }]) };
 }
 
-function musicPrompt({ theme, lyrics, genre, mood, tempo, instruments, voice, language, performance, timbre, backing, duration, occasion }) {
+function musicPrompt({ theme, lyrics, genre, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, duration, occasion }) {
   const parts = [`Musique originale, genre ${clean(genre) || 'libre'}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
   if (clean(instruments, 200)) parts.push(`Instruments : ${clean(instruments, 200)}.`);
   if (clean(theme, 500)) parts.push(`Thème : ${clean(theme, 500)}.`);
-  if (voice === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
+  if (vocal === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
-    parts.push(`Voix : ${SINGERS[voice] || 'au choix'}.`, `Interprétation : ${PERFORMANCES[performance] || PERFORMANCES.chantee}.`);
-    if (TIMBRES.includes(timbre)) parts.push(`Timbre de voix : ${timbre}.`);
-    if (backing && voice !== 'choeur' && voice !== 'soliste-choeur') parts.push('Avec des chœurs d’accompagnement.');
-    parts.push(`Langue : ${clean(language, 30) || 'français'}.`);
+    const group = choirName(choirType, choirStyle, choirSize);
+    if (vocal === 'choeur') parts.push(`Voix : ${group} seul, sans soliste.`);
+    else {
+      parts.push(`Interprètes. ${singers(list).map(describe).join(' ; ')}.`);
+      if (choir) parts.push(`Avec un ${group} ${choir === 'partout' ? 'tout au long de la chanson' : 'sur les refrains'}.`);
+    }
+    parts.push(`Langue : ${clean(language, 30) || 'français'}${ACCENTS.includes(accent) ? `, accent ${accent}` : ''}.`);
     const text = String(lyrics || '').trim().slice(0, 4000);
     if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure et qui chante : ne les prononce pas.\nLyrics:\n' + text);
   }
@@ -647,7 +669,7 @@ async function makeSong(item) {
 
 async function newSong(body) {
   if (!GEMINI_KEY) throw fail('La musique n’est pas configurée sur le serveur.');
-  const sung = body.voice !== 'instrumental';
+  const sung = body.vocal !== 'instrumental';
   let lyrics = sung ? String(body.lyrics || '').trim() : '';
   if (sung && !lyrics && body.source === 'moi') throw fail('Écrivez votre texte, ou choisissez « L’IA écrit le texte ».');
   if (!clean(body.theme) && !lyrics) throw fail('Indiquez un thème ou un texte.');

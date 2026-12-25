@@ -113,6 +113,9 @@ dialog.full>*{flex:none}
 .style .title{position:relative;display:flex;align-items:center;gap:10px;margin-top:-18px;padding:0 14px;font-size:19px;text-shadow:0 2px 6px #000}
 .style .title svg{color:var(--c);flex:none}
 .style small{padding:4px 14px 0;font-size:13px;color:#d5d9e4}
+.singer{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid #c8922f;border-radius:12px;padding:10px;margin-bottom:8px}
+.singer label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#c9cedb;min-width:0}
+.singer select,.singer input{width:100%;min-width:0}.singer .wide{grid-column:1/-1}
 </style></head><body>
 <aside>
   <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
@@ -276,15 +279,9 @@ dialog.full>*{flex:none}
   <section data-view="musique" hidden>
     <h1>Musique &amp; Sons</h1>
     <div class="panel">
-      <b>1. Réglages</b>
+      <b>1. La chanson</b>
       <label for="songDuration">Durée de la chanson (5 minutes maximum)</label>
       <select id="songDuration"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3" selected>3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes</option></select>
-      <div class="row">
-        <select id="singer" aria-label="Voix"><option value="homme">Voix d'homme</option><option value="femme">Voix de femme</option><option value="duo">Duo homme et femme</option><option value="duo-hommes">Duo d'hommes</option><option value="duo-femmes">Duo de femmes</option><option value="choeur">Chœur</option><option value="soliste-choeur">Soliste et chœur</option><option value="instrumental">Instrumental (sans voix)</option></select>
-        <select id="performance" aria-label="Chantée ou parlée" class="sung"><option value="chantee">Chantée</option><option value="parlee">Parlée</option><option value="mixte">Parlée et chantée</option></select>
-        <select id="timbre" aria-label="Timbre de voix" class="sung"><option value="">Timbre : naturel</option><option>grave</option><option>aiguë</option><option>douce</option><option>puissante</option><option>rauque</option><option>soul</option></select>
-      </div>
-      <label class="check sung"><input type="checkbox" id="backing"> Ajouter des chœurs d'accompagnement</label>
       <div class="row">
         <select id="genre" aria-label="Genre"><option>rumba congolaise</option><option>soukous</option><option>ndombolo</option><option>gospel</option><option>afrobeat</option><option>zouk</option><option>reggae</option><option>R&amp;B</option><option>pop</option><option>rap</option><option>slam</option><option>jazz</option><option>musique de film orchestrale</option><option>ambiance documentaire</option></select>
         <select id="language" aria-label="Langue" class="sung"><option>français</option><option>lingala</option><option>français et lingala</option><option>anglais</option></select>
@@ -296,13 +293,26 @@ dialog.full>*{flex:none}
         <select id="versions" aria-label="Versions"><option value="2">2 versions</option><option value="1">1 version</option></select>
       </div>
       <input id="instruments" placeholder="Instruments (facultatif) : guitare, sanza, cordes" aria-label="Instruments">
-      <b>2. Texte</b>
+      <b>2. Les voix</b>
+      <select id="vocal" aria-label="Type d'interprétation"><option value="chanteurs">Un ou plusieurs chanteurs</option><option value="choeur">Chœur seul</option><option value="instrumental">Instrumental (sans voix)</option></select>
+      <div id="singers"></div>
+      <button type="button" id="addSinger">+ Ajouter un chanteur (4 maximum)</button>
+      <div class="singer" id="choirBox">
+        <label class="wide">Chœur<select id="choir" aria-label="Chœur"><option value="">Sans chœur</option><option value="refrains">Chœur sur les refrains</option><option value="partout">Chœur tout au long</option></select></label>
+        <label>Voix du chœur<select id="choirType" aria-label="Voix du chœur"><option value="mixte">Voix mixtes</option><option value="hommes">Voix d'hommes</option><option value="femmes">Voix de femmes</option></select></label>
+        <label>Style<select id="choirStyle" aria-label="Style du chœur"><option>gospel</option><option>traditionnel africain</option><option>chorale d’église</option><option>lyrique</option><option>harmonies pop</option><option>rumba (appel et réponse)</option></select></label>
+        <label class="wide">Taille<select id="choirSize" aria-label="Taille du chœur"><option value="grand">Grand chœur</option><option value="petit">3 ou 4 choristes</option></select></label>
+      </div>
+      <div class="row sung">
+        <select id="accent" aria-label="Accent"><option value="">Accent : neutre</option><option value="congolais">Accent congolais</option><option value="ivoirien">Accent ivoirien</option><option value="camerounais">Accent camerounais</option><option value="antillais">Accent antillais</option><option value="parisien">Accent parisien</option></select>
+      </div>
+      <b>3. Texte</b>
       <select id="textSource" aria-label="Qui écrit le texte"><option value="ia">L'IA écrit tout le texte</option><option value="moi">J'écris mon texte</option></select>
       <input id="theme" placeholder="Thème : le fleuve Congo au lever du jour" aria-label="Thème">
       <div class="sung"><button type="button" id="writeLyrics">Écrire le texte maintenant</button></div>
       <textarea id="lyrics" class="sung" rows="8" maxlength="4000" placeholder="Laissez vide : l'IA écrit le texte à la création" aria-label="Texte de la chanson"></textarea>
       <small id="textHint" class="sung"></small>
-      <div class="row"><button class="gold" type="button" id="compose">3. Créer la chanson</button><span id="musicPrice"></span></div>
+      <div class="row"><button class="gold" type="button" id="compose">4. Créer la chanson</button><span id="musicPrice"></span></div>
       <p class="msg" id="musicMsg"></p>
     </div>
     <h2>Mes musiques</h2><div class="grid wide" id="songs"></div>
@@ -655,27 +665,57 @@ $('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
 $('voiceText').oninput = () => render();
 $('versions').onchange = $('songDuration').onchange = render;
 const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value, language: $('language').value,
-  mood: $('mood').value, tempo: $('tempo').value, voice: $('singer').value, instruments: $('instruments').value, versions: $('versions').value,
-  source: $('textSource').value, occasion: $('occasion').value, performance: $('performance').value, timbre: $('timbre').value, backing: $('backing').checked, duration: $('songDuration').value });
+  mood: $('mood').value, tempo: $('tempo').value, vocal: $('vocal').value, singers: singerCards(), choir: $('choir').value, choirType: $('choirType').value, choirStyle: $('choirStyle').value, choirSize: $('choirSize').value, accent: $('accent').value, instruments: $('instruments').value, versions: $('versions').value,
+  source: $('textSource').value, occasion: $('occasion').value, duration: $('songDuration').value });
 const songPrice = () => $('versions').value * (Number($('songDuration').value) > 3 ? state.musicLongPrice : state.musicPrice);
+const SINGER_FIELDS = `
+  <label>Chanteur<select data-k="sex"><option value="homme">Homme</option><option value="femme">Femme</option></select></label>
+  <label>Âge (18 à 80 ans)<input data-k="age" type="number" min="18" max="80" value="25" inputmode="numeric"></label>
+  <label>Interprétation<select data-k="style"><option value="chantee">Chantée</option><option value="parlee">Parlée</option><option value="mixte">Parlée et chantée</option></select></label>
+  <label>Type de voix<select data-k="timbre"><option>naturelle</option><option>grave</option><option>aiguë</option><option>douce</option><option>puissante</option><option>rauque</option><option>claire</option><option>suave</option><option>soul</option></select></label>
+  <label class="wide">Intervient sur<select data-k="role"><option value="tout">Toute la chanson</option><option value="couplets">Les couplets</option><option value="refrains">Les refrains</option><option value="pont">Le pont</option><option value="animation">Animations (atalaku)</option></select></label>
+  <button type="button" class="wide danger">Retirer ce chanteur</button>`;
+const singerCards = () => [...$('singers').children].map(card => Object.fromEntries([...card.querySelectorAll('[data-k]')].map(f => [f.dataset.k, f.value])));
+const singerButtons = () => {
+  const cards = [...$('singers').children];
+  for (const c of cards) c.querySelector('button').hidden = cards.length === 1;
+  $('addSinger').hidden = $('vocal').value !== 'chanteurs' || cards.length >= 4;
+};
+function addSinger(sex) {
+  const card = el('div', { className: 'singer' });
+  card.innerHTML = SINGER_FIELDS;
+  card.querySelector('[data-k="sex"]').value = sex;
+  card.querySelector('button').onclick = () => { card.remove(); singerButtons(); textHint(); };
+  $('singers').append(card);
+  singerButtons();
+}
 const songChoice = () => {
-  const instrumental = $('singer').value === 'instrumental', mine = $('textSource').value === 'moi';
+  const vocal = $('vocal').value, instrumental = vocal === 'instrumental', mine = $('textSource').value === 'moi';
   for (const e of document.querySelectorAll('[data-view="musique"] .sung')) e.hidden = instrumental;
   $('textSource').hidden = instrumental;
   $('writeLyrics').parentElement.hidden = instrumental || mine;
-  $('lyrics').placeholder = mine ? 'Écrivez ou collez votre texte ici' : "Laissez vide : l'IA écrit le texte à la création";
+  $('singers').hidden = vocal !== 'chanteurs';
+  $('choirBox').hidden = instrumental;
+  $('choir').parentElement.hidden = vocal !== 'chanteurs';
+  for (const id of ['choirType', 'choirStyle', 'choirSize']) $(id).parentElement.hidden = vocal === 'chanteurs' && !$('choir').value;
+  singerButtons();
+  $('lyrics').placeholder = mine ? 'Écrivez ou collez votre texte. Indiquez qui chante : [Homme], [Femme]…' : "Laissez vide : l'IA écrit le texte à la création";
 };
 // le texte dépend des réglages : on signale un texte écrit avant qu'ils changent
 const TEXT_LINES = { 1: '10 à 12', 2: '20 à 24', 3: '30 à 36', 4: '40 à 46', 5: '48 à 56' };
-const textSettings = () => ['songDuration', 'singer', 'performance', 'genre', 'language', 'occasion', 'mood'].map(id => $(id).value).join('|');
+const textSettings = () => ['songDuration', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood'].map(id => $(id).value).join('|') + JSON.stringify(singerCards());
 let writtenFor = '';
-const staleText = () => $('textSource').value === 'ia' && $('singer').value !== 'instrumental' && !!writtenFor && !!$('lyrics').value.trim() && writtenFor !== textSettings();
+const staleText = () => $('textSource').value === 'ia' && $('vocal').value !== 'instrumental' && !!writtenFor && !!$('lyrics').value.trim() && writtenFor !== textSettings();
 const textHint = () => {
   $('textHint').textContent = staleText() ? 'Les réglages ont changé : appuyez sur « Écrire le texte maintenant » pour adapter le texte.'
     : `Pour ${$('songDuration').value} minute${$('songDuration').value > 1 ? 's' : ''} : environ ${TEXT_LINES[$('songDuration').value]} lignes.`;
   $('textHint').style.color = staleText() ? '#ffc857' : '';
 };
-for (const id of ['textSource', 'singer', 'performance', 'genre', 'language', 'occasion', 'mood', 'songDuration']) $(id).addEventListener('change', () => { songChoice(); textHint(); });
+for (const id of ['textSource', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood', 'songDuration']) $(id).addEventListener('change', () => { songChoice(); textHint(); });
+$('singers').addEventListener('change', () => textHint());
+$('addSinger').onclick = () => { addSinger(singerCards().some(c => c.sex === 'femme') ? 'homme' : 'femme'); textHint(); };
+addSinger('homme');
+songChoice();
 textHint();
 $('writeLyrics').onclick = () => run($('writeLyrics'), 'musicMsg', async () => { const made = textSettings(); $('lyrics').value = (await api('/api/paroles', songFields())).lyrics; writtenFor = made; textHint(); });
 $('compose').onclick = () => run($('compose'), 'musicMsg', async () => {
