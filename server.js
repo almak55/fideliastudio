@@ -694,12 +694,18 @@ function diction(text) {
     }), part)).join('');
 }
 
+// balises de structure au format anglais du moteur : moins de risque qu'il les chante
+const TAGS = { couplet: 'Verse', refrain: 'Chorus', pont: 'Bridge', introduction: 'Intro', fin: 'Outro', femme: 'female voice', homme: 'male voice',
+  'chœur': 'choir', choeur: 'choir', ensemble: 'all voices', 'parlé': 'spoken', 'parlée': 'spoken', 'chanté': 'sung', 'chantée': 'sung', et: 'and', 'français': 'French', anglais: 'English' };
+const englishTags = text => text.replace(/\[[^\]]*\]/g, tag => tag.replace(/\p{L}+/gu, word => TAGS[word.toLowerCase()] || word));
+
 function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, languages, duration, occasion }) {
   const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
   if (clean(instruments, 600)) parts.push(`Instruments : ${clean(instruments, 600)}.`);
-  if (clean(theme, 500)) parts.push(`Thème : ${clean(theme, 500)}.`);
+  // avec des paroles, le thème est déjà dedans : répété ici, le moteur risque de le chanter
+  if (clean(theme, 500) && (vocal === 'instrumental' || !String(lyrics || '').trim())) parts.push(`Thème : ${clean(theme, 500)}.`);
   parts.push(arrangement({ instruments, tempo, genre2, vocal }));
   if (vocal === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
@@ -712,7 +718,7 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
     }
     parts.push(`${several ? `Chanson multilingue, langues : ${joined(spoken)}` : `Langue : ${spoken[0]}`}${ACCENTS.includes(accent) ? `, accent ${accent}` : ''}.`);
     const written = String(lyrics || '').trim().slice(0, 4000), french = spoken.includes('français');
-    const text = french ? diction(written) : written;
+    const text = englishTags(french ? diction(written) : written);
     if (french) parts.push('Français chanté avec une diction claire et une prononciation standard.');
     if (text) parts.push('Interprète exactement le texte ci-dessous, sans en ajouter. Les indications entre crochets donnent la structure, qui chante et en quelle langue : ne les prononce pas.\nLyrics:\n' + text);
   }
@@ -1044,7 +1050,7 @@ http.createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': type }); res.end(type === 'application/json' ? JSON.stringify(data) : data);
   };
   try {
-    if (req.url === '/sante') return send(200, { ok: true });
+    if (req.url === '/sante') return send(200, { ok: true, version: String(process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7) });
     if (PASSWORD) {
       if (req.url === '/connexion') return await login(req, res);
       if (req.url === '/deconnexion' && req.method === 'POST') { res.writeHead(303, { 'Set-Cookie': sessionCookie('', 0), Location: '/connexion' }); return res.end(); }
