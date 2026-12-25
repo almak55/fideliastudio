@@ -342,6 +342,7 @@ dialog.full>*{flex:none}
         <div class="instr">
           <div class="f"><span data-icon="guitar">Instruments (facultatif)</span></div>
           <div id="instrumentList"></div>
+          <small id="instrumentHint" class="advice" hidden></small>
           <label class="f">Un autre instrument<input id="instruments" maxlength="120" placeholder="ex. : mvet, cora électrique"></label>
         </div>
       </div>
@@ -755,6 +756,9 @@ $('instrumentList').addEventListener('change', () => { // nombre coché visible 
     const n = group.querySelectorAll('input:checked').length;
     group.querySelector('summary b').textContent = n ? `${n} coché${n > 1 ? 's' : ''}` : '';
   }
+  const total = instrumentList().length;
+  $('instrumentHint').hidden = total <= 6;
+  $('instrumentHint').textContent = total > 6 ? `${total} instruments cochés : le son risque d’être chargé. 4 à 6 suffisent.` : '';
 });
 const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value === 'autre' ? $('genreOther').value : $('genre').value, genre2: $('genre2').value === 'autre' ? $('genre2Other').value : $('genre2').value, mix: $('mix').value, languages,
   mood: $('mood').value, tempo: $('tempo').value, vocal: $('vocal').value, singers: singerCards(), choir: $('choir').value, choirType: $('choirType').value, choirStyle: $('choirStyle').value, choirSize: $('choirSize').value, accent: $('accent').value, instruments: [...instrumentList(), $('instruments').value.trim()].filter(Boolean).join(', '), versions: $('versions').value,

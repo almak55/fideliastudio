@@ -647,12 +647,49 @@ async function writeLyrics({ theme, genre, genre2, mix, language, languages, moo
   return { lyrics: await lyricText([{ role: 'system', content: system }, { role: 'user', content: theme }]) };
 }
 
+// arrangement écrit automatiquement : chaque instrument reçoit un rôle, un moment et un niveau (évite la cacophonie)
+const ROLES_INSTRUMENTS = {
+  rythme: ['batterie', 'percussions', 'boîte à rythmes'],
+  tambours: ['djembé', 'tam-tam ngoma', 'lokole', 'tambour parleur', 'congas', 'bongos', 'timbales', 'tambour ka'],
+  petites: ['maracas', 'shekere', 'cloche (ngongi)', 'ti-bwa', 'güiro', 'claves', 'cowbell'],
+  basse: ['basse', 'contrebasse', 'basse 808'],
+  fond: ['piano', 'piano électrique', 'synthétiseur', 'nappes électroniques', 'orgue', 'orgue gospel', 'orchestre à cordes', 'violoncelle', 'harpe'],
+  solistes: ['saxophone', 'trompette', 'trombone', 'section de cuivres', 'clarinette', 'flûte', 'flûte de pan', 'harmonica', 'cornemuse', 'violon', 'guitare solo (sebene)', 'kora', 'balafon', 'likembé (sanza)', 'accordéon', 'bandonéon', 'sitar', 'oud', 'steel drum'],
+};
+const BPM = { lent: 75, 'modéré': 100, rapide: 125 };
+
+function arrangement({ instruments, tempo, genre2, vocal }) {
+  const chosen = clean(instruments, 600).split(',').map(x => x.trim()).filter(Boolean);
+  const role = name => Object.keys(ROLES_INSTRUMENTS).find(r => ROLES_INSTRUMENTS[r].includes(name)) || 'accompagnement';
+  const of = r => chosen.filter(name => role(name) === r), list = names => names.join(', ');
+  const sung = vocal !== 'instrumental', solos = of('solistes');
+  const lines = [`Arrangement clair et aéré, peu d’instruments à la fois, un seul tempo stable d’environ ${BPM[tempo] || 100} BPM.`];
+  if (clean(genre2)) lines.push('Les deux styles partagent ce tempo et une seule rythmique.');
+  lines.push('Rythme : chaque percussion garde la même place dans la mesure du début à la fin ; grosse caisse régulière selon le style.');
+  if (of('rythme').length) lines.push(`Base rythmique (${list(of('rythme'))}) : nette, sans roulements permanents.`);
+  if (of('tambours').length) lines.push(`Tambours (${list(of('tambours'))}) : en soutien, volume modéré, un motif simple qui répond à la base rythmique.`);
+  if (of('petites').length) lines.push(`Petites percussions (${list(of('petites'))}) : très légères, calées sur un temps régulier.`);
+  if (of('basse').length) lines.push(`Basse (${list(of('basse'))}) : ronde et discrète, calée sur la grosse caisse.`);
+  if (of('accompagnement').length) lines.push(`Accompagnement (${list(of('accompagnement'))}) : motif régulier, volume moyen.`);
+  if (of('fond').length) lines.push(`Arrière-plan (${list(of('fond'))}) : nappes et traînées douces, loin derrière.`);
+  if (solos.length) {
+    const at = i => solos[i % solos.length];
+    lines.push(`Solos à tour de rôle, jamais deux en même temps : ${at(0)} dans l’introduction, ${at(1)} au milieu (pont ou interlude), ${at(2)} à la fin.`
+      + (solos.length > 3 ? ` Courtes réponses après les refrains : ${list(solos.slice(3))}.` : '')
+      + (sung ? ' Ils se taisent pendant le chant.' : ''));
+  }
+  lines.push('Progression : introduction avec peu d’instruments, couplets dépouillés, refrains plus pleins, fin qui s’allège.');
+  lines.push(sung ? 'Mixage : la voix devant, toujours intelligible ; aucun instrument ne la couvre.' : 'Mixage : une seule mélodie au premier plan à la fois.');
+  return lines.join(' ');
+}
+
 function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instruments, vocal, singers: list, choir, choirType, choirStyle, choirSize, accent, language, languages, duration, occasion }) {
   const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
   if (clean(instruments, 600)) parts.push(`Instruments : ${clean(instruments, 600)}.`);
   if (clean(theme, 500)) parts.push(`Thème : ${clean(theme, 500)}.`);
+  parts.push(arrangement({ instruments, tempo, genre2, vocal }));
   if (vocal === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
     const group = choirName(choirType, choirStyle, choirSize);
