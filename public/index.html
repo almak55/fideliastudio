@@ -283,7 +283,8 @@ dialog.full>*{flex:none}
       <label for="songDuration">Durée de la chanson (5 minutes maximum)</label>
       <select id="songDuration"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3" selected>3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes</option></select>
       <div class="row">
-        <select id="genre" aria-label="Genre"><option>rumba congolaise</option><option>soukous</option><option>ndombolo</option><option>gospel</option><option>afrobeat</option><option>zouk</option><option>reggae</option><option>R&amp;B</option><option>pop</option><option>rap</option><option>slam</option><option>jazz</option><option>musique de film orchestrale</option><option>ambiance documentaire</option></select>
+        <select id="genre" aria-label="Genre"><optgroup label="Afrique"><option>rumba congolaise</option><option>soukous</option><option>ndombolo</option><option>coupé-décalé</option><option>makossa</option><option>bikutsi</option><option>afrobeat</option><option>afrobeats</option><option>amapiano</option><option>afro house</option><option>highlife</option><option>mbalax</option><option>semba</option><option>kizomba</option><option>bongo flava</option><option>raï</option><option>gnawa</option></optgroup><optgroup label="Caraïbes et Amérique latine"><option>zouk</option><option>zouk love</option><option>kompas haïtien</option><option>salsa</option><option>bachata</option><option>merengue</option><option>reggaeton</option><option>reggae</option><option>dancehall</option><option>soca</option><option>biguine</option><option>cumbia</option><option>samba</option><option>bossa nova</option></optgroup><optgroup label="Gospel et louange"><option>gospel</option><option>gospel africain</option><option>louange et adoration</option><option>cantique</option></optgroup><optgroup label="Urbain et international"><option>pop</option><option>variété française</option><option>R&amp;B</option><option>soul</option><option>rap</option><option>trap</option><option>drill</option><option>slam</option><option>funk</option><option>disco</option><option>électro</option><option>house</option><option>rock</option><option>country</option><option>jazz</option><option>blues</option><option>classique</option></optgroup><optgroup label="Film et ambiance"><option>musique de film orchestrale</option><option>ambiance documentaire</option><option>générique TV</option><option>berceuse</option></optgroup><option value="autre">Autre style…</option></select>
+        <input id="genreOther" maxlength="80" placeholder="Votre style : ex. rumba-zouk" aria-label="Autre style" hidden>
         <select id="language" aria-label="Langue" class="sung"><option>français</option><option>lingala</option><option>français et lingala</option><option>anglais</option></select>
         <select id="occasion" aria-label="Occasion"><option value="">Occasion : libre</option><option>anniversaire</option><option>mariage</option><option>hommage</option><option>louange</option><option>publicité</option><option>générique de film</option></select>
       </div>
@@ -664,7 +665,7 @@ $('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
 });
 $('voiceText').oninput = () => render();
 $('versions').onchange = $('songDuration').onchange = render;
-const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value, language: $('language').value,
+const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value === 'autre' ? $('genreOther').value : $('genre').value, language: $('language').value,
   mood: $('mood').value, tempo: $('tempo').value, vocal: $('vocal').value, singers: singerCards(), choir: $('choir').value, choirType: $('choirType').value, choirStyle: $('choirStyle').value, choirSize: $('choirSize').value, accent: $('accent').value, instruments: $('instruments').value, versions: $('versions').value,
   source: $('textSource').value, occasion: $('occasion').value, duration: $('songDuration').value });
 const songPrice = () => $('versions').value * (Number($('songDuration').value) > 3 ? state.musicLongPrice : state.musicPrice);
@@ -694,6 +695,7 @@ const songChoice = () => {
   for (const e of document.querySelectorAll('[data-view="musique"] .sung')) e.hidden = instrumental;
   $('textSource').hidden = instrumental;
   $('writeLyrics').parentElement.hidden = instrumental || mine;
+  $('genreOther').hidden = $('genre').value !== 'autre';
   $('singers').hidden = vocal !== 'chanteurs';
   $('choirBox').hidden = instrumental;
   $('choir').parentElement.hidden = vocal !== 'chanteurs';
@@ -703,7 +705,7 @@ const songChoice = () => {
 };
 // le texte dépend des réglages : on signale un texte écrit avant qu'ils changent
 const TEXT_LINES = { 1: '10 à 12', 2: '20 à 24', 3: '30 à 36', 4: '40 à 46', 5: '48 à 56' };
-const textSettings = () => ['songDuration', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood'].map(id => $(id).value).join('|') + JSON.stringify(singerCards());
+const textSettings = () => ['genreOther', 'songDuration', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood'].map(id => $(id).value).join('|') + JSON.stringify(singerCards());
 let writtenFor = '';
 const staleText = () => $('textSource').value === 'ia' && $('vocal').value !== 'instrumental' && !!writtenFor && !!$('lyrics').value.trim() && writtenFor !== textSettings();
 const textHint = () => {
@@ -711,7 +713,7 @@ const textHint = () => {
     : `Pour ${$('songDuration').value} minute${$('songDuration').value > 1 ? 's' : ''} : environ ${TEXT_LINES[$('songDuration').value]} lignes.`;
   $('textHint').style.color = staleText() ? '#ffc857' : '';
 };
-for (const id of ['textSource', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood', 'songDuration']) $(id).addEventListener('change', () => { songChoice(); textHint(); });
+for (const id of ['genreOther', 'textSource', 'vocal', 'choir', 'choirType', 'choirStyle', 'choirSize', 'genre', 'language', 'occasion', 'mood', 'songDuration']) $(id).addEventListener('change', () => { songChoice(); textHint(); });
 $('singers').addEventListener('change', () => textHint());
 $('addSinger').onclick = () => { addSinger(singerCards().some(c => c.sex === 'femme') ? 'homme' : 'femme'); textHint(); };
 addSinger('homme');
