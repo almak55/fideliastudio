@@ -130,6 +130,14 @@ dialog.full>*{flex:none}
 .tags button:disabled{opacity:1}.tags span{font-size:18px;line-height:1}
 .other{display:flex;gap:8px}.other input{flex:1;min-width:0}
 .studio .advice{text-align:left;font-size:13px}
+.instr{display:flex;flex-direction:column;gap:8px}
+.instr details{background:#10141f;border:1px solid #2c3448;border-radius:12px}
+.instr summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;cursor:pointer;font-size:14px}
+.instr summary::after{content:"+";margin-left:auto;font-size:20px;color:#e3ab48}.instr details[open] summary::after{content:"−"}
+.instr summary b{font-size:12px;color:#f6d071}
+.instr .boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 8px;padding:0 10px 10px}
+.instr .boxes label{display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;line-height:1.2;cursor:pointer}
+.instr .boxes input{flex:none;width:20px;height:20px;min-height:0;padding:0;accent-color:#e3ab48}
 .studio :focus-visible{outline:2px solid #ffe9a8;outline-offset:2px}
 .ic{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .studio [data-icon]{display:flex;align-items:center;justify-content:center;gap:7px}
@@ -331,7 +339,11 @@ dialog.full>*{flex:none}
         </div>
         <div class="f"><span data-icon="tempo">Tempo</span>
           <select id="tempo" aria-label="Tempo"><option value="lent">Lent</option><option value="modéré" selected>Modéré</option><option value="rapide">Rapide</option></select></div>
-        <label class="f"><span data-icon="guitar">Instruments (facultatif)</span><input id="instruments" placeholder="guitare, sanza, cordes"></label>
+        <div class="instr">
+          <div class="f"><span data-icon="guitar">Instruments (facultatif)</span></div>
+          <div id="instrumentList"></div>
+          <label class="f">Un autre instrument<input id="instruments" maxlength="120" placeholder="ex. : mvet, cora électrique"></label>
+        </div>
       </div>
 
       <div class="bloc">
@@ -724,8 +736,28 @@ $('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
 });
 $('voiceText').oninput = () => render();
 $('versions').onchange = $('songDuration').onchange = render;
+// instruments à cocher : les plus courants d'abord, puis par famille
+const INSTRUMENTS = {
+  'Les plus utilisés': ['guitare acoustique', 'guitare électrique', 'basse', 'batterie', 'piano', 'synthétiseur', 'percussions', 'saxophone', 'trompette', 'violon', 'flûte', 'orchestre à cordes'],
+  'Afrique': ['guitare solo (sebene)', 'likembé (sanza)', 'balafon', 'kora', 'djembé', 'tam-tam ngoma', 'lokole', 'tambour parleur', 'ngoni', 'shekere', 'maracas', 'cloche (ngongi)'],
+  'Caraïbes et Amérique latine': ['congas', 'bongos', 'timbales', 'tambour ka', 'ti-bwa', 'güiro', 'claves', 'cowbell', 'accordéon', 'tres cubain', 'steel drum', 'bandonéon'],
+  'Cuivres et vents': ['trombone', 'section de cuivres', 'clarinette', 'harmonica', 'flûte de pan', 'cornemuse'],
+  'Cordes': ['violoncelle', 'contrebasse', 'harpe', 'banjo', 'mandoline', 'ukulélé', 'oud', 'sitar'],
+  'Claviers et électro': ['orgue', 'orgue gospel', 'piano électrique', 'boîte à rythmes', 'basse 808', 'nappes électroniques'],
+};
+for (const [family, names] of Object.entries(INSTRUMENTS)) {
+  const boxes = names.map(name => el('label', {}, el('input', { type: 'checkbox', value: name }), name));
+  $('instrumentList').append(el('details', { open: family === 'Les plus utilisés' }, el('summary', {}, family, el('b')), el('div', { className: 'boxes' }, ...boxes)));
+}
+const instrumentList = () => [...document.querySelectorAll('#instrumentList input:checked')].map(box => box.value);
+$('instrumentList').addEventListener('change', () => { // nombre coché visible même quand la famille est repliée
+  for (const group of $('instrumentList').children) {
+    const n = group.querySelectorAll('input:checked').length;
+    group.querySelector('summary b').textContent = n ? `${n} coché${n > 1 ? 's' : ''}` : '';
+  }
+});
 const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value === 'autre' ? $('genreOther').value : $('genre').value, genre2: $('genre2').value === 'autre' ? $('genre2Other').value : $('genre2').value, mix: $('mix').value, languages,
-  mood: $('mood').value, tempo: $('tempo').value, vocal: $('vocal').value, singers: singerCards(), choir: $('choir').value, choirType: $('choirType').value, choirStyle: $('choirStyle').value, choirSize: $('choirSize').value, accent: $('accent').value, instruments: $('instruments').value, versions: $('versions').value,
+  mood: $('mood').value, tempo: $('tempo').value, vocal: $('vocal').value, singers: singerCards(), choir: $('choir').value, choirType: $('choirType').value, choirStyle: $('choirStyle').value, choirSize: $('choirSize').value, accent: $('accent').value, instruments: [...instrumentList(), $('instruments').value.trim()].filter(Boolean).join(', '), versions: $('versions').value,
   source: $('textSource').value, occasion: $('occasion').value, duration: $('songDuration').value });
 $('genre2').append(...[...$('genre').children].map(option => option.cloneNode(true))); // mêmes styles pour le mélange
 const songPrice = () => $('versions').value * (Number($('songDuration').value) > 3 ? state.musicLongPrice : state.musicPrice);

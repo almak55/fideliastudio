@@ -651,7 +651,7 @@ function musicPrompt({ theme, lyrics, genre, genre2, mix, mood, tempo, instrumen
   const parts = [`Musique originale, genre ${styleName(genre, genre2, mix)}, ambiance ${clean(mood) || 'libre'}, tempo ${clean(tempo) || 'modéré'}.`];
   if (LENGTHS[duration]) parts.push(`Durée : ${duration} minute${duration > 1 ? 's' : ''} ; répartis la chanson sur toute cette durée et termine vers ${duration}:00.`);
   if (OCCASIONS.includes(occasion)) parts.push(`Occasion : ${occasion}.`);
-  if (clean(instruments, 200)) parts.push(`Instruments : ${clean(instruments, 200)}.`);
+  if (clean(instruments, 600)) parts.push(`Instruments : ${clean(instruments, 600)}.`);
   if (clean(theme, 500)) parts.push(`Thème : ${clean(theme, 500)}.`);
   if (vocal === 'instrumental') parts.push('Instrumental uniquement, aucune voix, aucune parole.');
   else {
