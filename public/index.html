@@ -297,7 +297,7 @@ dialog.full>*{flex:none}
       <div class="row">
         <select id="mood" aria-label="Ambiance"><option>joyeuse</option><option>émouvante</option><option>épique</option><option>calme</option><option>mystérieuse</option><option>solennelle</option><option>romantique</option><option>dansante</option></select>
         <select id="tempo" aria-label="Tempo"><option>lent</option><option selected>modéré</option><option>rapide</option></select>
-        <select id="songDuration" aria-label="Durée"><option value="">Durée : libre</option><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3">3 minutes</option></select>
+        <select id="songDuration" aria-label="Durée"><option value="">Durée : libre</option><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3">3 minutes</option><option value="4">4 minutes</option><option value="5">5 minutes (maximum)</option></select>
         <select id="versions" aria-label="Versions"><option value="2">2 versions</option><option value="1">1 version</option></select>
       </div>
       <input id="instruments" placeholder="Instruments (facultatif) : guitare, sanza, cordes" aria-label="Instruments">
@@ -550,7 +550,7 @@ function render() {
   for (const o of $('aspect').options) if (['4:5', '5:4'].includes(o.value)) o.hidden = o.disabled = !state.montageReady;
   $('voicePrice').textContent = `Coût estimé : ${voicePrice().toFixed(3)} $`;
   const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem), songs = state.songs.map(songItem), films = state.films.map(filmItem);
-  $('musicPrice').textContent = `Coût : ${($('versions').value * state.musicPrice).toFixed(2)} $`;
+  $('musicPrice').textContent = `Coût : ${songPrice().toFixed(2)} $`;
   if (view === 'musique') gallery('songs', songs);
   if (view === 'montage') { renderMontage(); gallery('films', films); }
   if (view === 'accueil') gallery('recent', [...videos, ...scripts, ...films].sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4), 4);
@@ -652,10 +652,11 @@ $('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
   return v.verification ? 'Voix créée : ElevenLabs demande une vérification sur son site avant de l’utiliser.' : `Voix « ${v.name} » créée et sélectionnée.`;
 });
 $('voiceText').oninput = () => render();
-$('versions').onchange = render;
+$('versions').onchange = $('songDuration').onchange = render;
 const songFields = () => ({ theme: $('theme').value, lyrics: $('lyrics').value, genre: $('genre').value, language: $('language').value,
   mood: $('mood').value, tempo: $('tempo').value, voice: $('singer').value, instruments: $('instruments').value, versions: $('versions').value,
   source: $('textSource').value, occasion: $('occasion').value, performance: $('performance').value, timbre: $('timbre').value, backing: $('backing').checked, duration: $('songDuration').value });
+const songPrice = () => $('versions').value * (Number($('songDuration').value) > 3 ? state.musicLongPrice : state.musicPrice);
 const songChoice = () => {
   const instrumental = $('singer').value === 'instrumental', mine = $('textSource').value === 'moi';
   for (const e of document.querySelectorAll('[data-view="musique"] .sung')) e.hidden = instrumental;
@@ -666,7 +667,7 @@ const songChoice = () => {
 $('textSource').onchange = $('singer').onchange = songChoice;
 $('writeLyrics').onclick = () => run($('writeLyrics'), 'musicMsg', async () => { $('lyrics').value = (await api('/api/paroles', songFields())).lyrics; });
 $('compose').onclick = () => run($('compose'), 'musicMsg', async () => {
-  if (!confirm(`Créer la chanson pour environ ${($('versions').value * state.musicPrice).toFixed(2)} $ ?`)) return '';
+  if (!confirm(`Créer la chanson pour environ ${songPrice().toFixed(2)} $ ?`)) return '';
   const made = await api('/api/musique', songFields()); if (made.lyrics) $('lyrics').value = made.lyrics;
   await load(); return 'Création en cours, patientez une à deux minutes.';
 });

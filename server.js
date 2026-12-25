@@ -543,6 +543,10 @@ async function speakClone({ text, id, speed }) {
 // musique (Lyria, via la clé Gemini)
 const MUSIC_MODEL = process.env.LYRIA_MODEL || 'lyria-3.5';
 const MUSIC_PRICE = 0.08; // $ par chanson
+// au-delà de 3 minutes (5 au maximum), il faut le modèle long
+const MUSIC_LONG_MODEL = process.env.LYRIA_LONG_MODEL || 'lyria-4';
+const MUSIC_LONG_PRICE = 0.10;
+const isLong = duration => ['4', '5'].includes(String(duration));
 const musicStore = store('musique');
 const songs = musicStore.list;
 for (const x of songs) if (x.status === 'en cours') x.status = 'interrompu';
@@ -583,6 +587,8 @@ const OCCASIONS = ['anniversaire', 'mariage', 'hommage', 'louange', 'publicité'
 const LENGTHS = {
   1: '[Couplet 1], [Refrain] : texte court', 2: '[Couplet 1], [Refrain], [Couplet 2], [Refrain]',
   3: '[Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Refrain]',
+  4: '[Couplet 1], [Refrain], [Couplet 2], [Refrain], [Couplet 3], [Refrain], [Pont], [Refrain]',
+  5: '[Intro], [Couplet 1], [Refrain], [Couplet 2], [Refrain], [Pont], [Solo instrumental], [Couplet 3], [Refrain], [Final]',
 };
 
 async function writeLyrics({ theme, genre, language, mood, voice, performance, duration, occasion }) {
@@ -620,7 +626,7 @@ async function makeSong(item) {
   try {
     const r = await fetch(GEMINI_URL + '/interactions', { method: 'POST',
       headers: { 'x-goog-api-key': GEMINI_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: MUSIC_MODEL, input: item.prompt }), signal: AbortSignal.timeout(300000) });
+      body: JSON.stringify({ model: item.long ? MUSIC_LONG_MODEL : MUSIC_MODEL, input: item.prompt }), signal: AbortSignal.timeout(300000) });
     const text = await r.text();
     if (!r.ok) { if (r.status < 500) item.cost = 0; throw providerError('Musique', r.status, text); }
     const out = JSON.parse(text);
@@ -642,13 +648,14 @@ async function newSong(body) {
   if (sung && !lyrics && body.source === 'moi') throw fail('Écrivez votre texte, ou choisissez « L’IA écrit le texte ».');
   if (!clean(body.theme) && !lyrics) throw fail('Indiquez un thème ou un texte.');
   const count = body.versions === '1' ? 1 : 2;
-  const capCheck = () => { if (spentToday() + count * MUSIC_PRICE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`); };
+  const long = isLong(body.duration), price = long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
+  const capCheck = () => { if (spentToday() + count * price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`); };
   capCheck();
   if (sung && !lyrics) lyrics = (await writeLyrics(body)).lyrics; // texte non préparé : l'IA l'écrit, commun aux deux versions
   capCheck();
   const base = Date.now().toString(36);
   for (let i = 1; i <= count; i++) {
-    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt: musicPrompt({ ...body, lyrics }), cost: MUSIC_PRICE, status: 'en cours' };
+    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt: musicPrompt({ ...body, lyrics }), long, cost: price, status: 'en cours' };
     songs.unshift(item); makeSong(item);
   }
   musicStore.save(); return { ok: true, lyrics };
@@ -974,7 +981,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
