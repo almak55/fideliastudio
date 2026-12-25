@@ -826,7 +826,9 @@ function readJson(req) {
 const SESSION_DAYS = 30;
 const failures = new Map();
 // lisibles sans connexion : nécessaires à l'installation sur le téléphone
-const PUBLIC = new Set(['/img/logo.jpg', '/manifest.webmanifest', '/img/icon-180.png', '/img/icon-192.png', '/img/icon-512.png']);
+const PUBLIC = new Set(['/img/logo.jpg', '/manifest.webmanifest', '/img/icon-180.png', '/img/icon-192.png', '/img/icon-512.png',
+  '/mentions-legales', '/cgu', '/cgv']);
+const LEGAL = { '/mentions-legales': 'mentions', '/cgu': 'cgu', '/cgv': 'cgv' };
 const hash = s => crypto.createHash('sha256').update(s).digest();
 const sign = expiry => crypto.createHmac('sha256', hash('session:' + PASSWORD)).update(String(expiry)).digest('hex');
 const sessionCookie = (value, maxAge) => `session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${process.env.RENDER ? '; Secure' : ''}`;
@@ -842,12 +844,12 @@ const loginPage = message => `<!doctype html><html lang="fr"><head><meta charset
 form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px;background:#141926;border:1px solid #c8922f;border-radius:16px;padding:22px}
 img{width:100%;border-radius:10px;background:#000}input,button{font:inherit;min-height:48px;border-radius:10px;padding:0 14px}
 input{background:#0b0d14;color:#f2f3f7;border:1px solid #3a4256}
-button{border:1px solid #fff0b8;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);color:#17130a;font-weight:800;cursor:pointer}p{margin:0;color:#ffc857}.field{position:relative}.field input{width:100%;padding-right:56px}#eye{position:absolute;right:0;top:0;width:52px;height:100%;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;background:none;border:0;color:#f6c760}</style></head><body>
+a{color:#f6c760}button{border:1px solid #fff0b8;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);color:#17130a;font-weight:800;cursor:pointer}p{margin:0;color:#ffc857}.field{position:relative}.field input{width:100%;padding-right:56px}#eye{position:absolute;right:0;top:0;width:52px;height:100%;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;background:none;border:0;color:#f6c760}</style></head><body>
 <form method="post" action="/connexion"><img src="/img/logo.jpg" alt="FideliA Studio AI">
 <input type="hidden" name="username" value="fidelia" autocomplete="username">
 <label for="password">Mot de passe</label><div class="field"><input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required autofocus>
 <button type="button" id="eye" aria-label="Afficher le mot de passe" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M4 4l16 16" style="display:none"/></svg></button></div>
-<button>Se connecter</button><p>${message}</p></form>
+<button>Se connecter</button><p>${message}</p><nav style="font-size:13px;text-align:center"><a href="/mentions-legales">Mentions légales</a> · <a href="/cgu">CGU</a> · <a href="/cgv">CGV</a></nav></form>
 <script>const eye=document.getElementById('eye'),field=document.getElementById('password');
 eye.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';eye.setAttribute('aria-pressed',show);eye.setAttribute('aria-label',show?'Masquer le mot de passe':'Afficher le mot de passe');document.getElementById('slash').style.display=show?'':'none'};
 field.form.onsubmit=()=>{field.type='password'};</script></body></html>`;
@@ -962,6 +964,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/scenario.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'scenario.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/enhance.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'enhance.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/logo.jpg') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'logo.jpg')), 'image/jpeg');
+    if (Object.hasOwn(LEGAL, url.pathname)) return send(200, fs.readFileSync(path.join(__dirname, 'public', 'legal', LEGAL[url.pathname] + '.html')), 'text/html; charset=utf-8');
     if (url.pathname === '/') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'index.html')), 'text/html; charset=utf-8');
     send(404, { error: 'Introuvable.' });
   } catch (e) { send(e.status || 500, { error: e.message }); }
