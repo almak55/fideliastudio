@@ -95,18 +95,27 @@ const HD_MODEL = 'fal-ai/topaz/upscale/image', HD_PRICE = 0.08, HD_PIXELS = 16e6
 const CUT_MODEL = 'fal-ai/birefnet/v2', CUT_PRICE = 0.01; // facturé au temps de calcul : montant réservé par prudence
 
 async function falImage(job, model, input) {
+  const url = (await falQueue(job, model, input, 'Moteur image')).image?.url;
+  if (!url) throw new Error('Aucune image renvoyée.');
+  const file = await fetch(url, { signal: AbortSignal.timeout(180000) });
+  if (!file.ok) throw new Error(`Moteur image : téléchargement impossible (code ${file.status}).`);
+  return Buffer.from(await file.arrayBuffer());
+}
+
+// file d'attente fal : envoie un travail et renvoie sa réponse
+async function falQueue(job, model, input, label) {
   const headers = { Authorization: `Key ${FAL_KEY}` };
   const refused = (status, text) => {
-    console.error('Image', model, status, text.slice(0, 500));
-    if (status === 401 || status === 403) return new Error(`Moteur image : accès refusé (code ${status}). Vérifiez la clé FAL_KEY et le crédit du compte.`);
-    return providerError('Moteur image', status, text);
+    console.error(label, model, status, text.slice(0, 500));
+    if (status === 401 || status === 403) return new Error(`${label} : accès refusé (code ${status}). Vérifiez la clé FAL_KEY et le crédit du compte.`);
+    return providerError(label, status, text);
   };
   const giveBack = () => { job.cost = 0; }; // un travail refusé ou échoué n'est pas compté
   const r = await fetch(`${FAL_URL}/${model}`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: AbortSignal.timeout(180000) });
   const sent = await r.text();
   if (!r.ok) { giveBack(); throw refused(r.status, sent); }
   const task = JSON.parse(sent);
-  for (const url of [task.status_url, task.response_url]) if (new URL(url).origin !== new URL(FAL_URL).origin) throw new Error('Moteur image : réponse inattendue.');
+  for (const url of [task.status_url, task.response_url]) if (new URL(url).origin !== new URL(FAL_URL).origin) throw new Error(`${label} : réponse inattendue.`);
   const end = Date.now() + 10 * 60e3;
   while (Date.now() < end) {
     await pause(Math.min(CLIP_WAIT, 3000));
@@ -120,13 +129,9 @@ async function falImage(job, model, input) {
     const res = await fetch(task.response_url, { headers, signal: AbortSignal.timeout(120000) });
     const body = await res.text();
     if (!res.ok) { giveBack(); throw refused(res.status, body); }
-    const url = JSON.parse(body).image?.url;
-    if (!url) throw new Error('Aucune image renvoyée.');
-    const file = await fetch(url, { signal: AbortSignal.timeout(180000) });
-    if (!file.ok) throw new Error(`Moteur image : téléchargement impossible (code ${file.status}).`);
-    return Buffer.from(await file.arrayBuffer());
+    return JSON.parse(body);
   }
-  throw new Error('Moteur image : trop long, abandon après 10 minutes.');
+  throw new Error(`${label} : trop long, abandon après 10 minutes.`);
 }
 
 // taille réelle de la photo reçue, pour borner l'agrandissement
@@ -388,7 +393,7 @@ function deletePhoto({ id }) {
 let jobs = fs.existsSync(HISTORY) ? JSON.parse(fs.readFileSync(HISTORY, 'utf8')) : [];
 const save = () => fs.writeFileSync(HISTORY, JSON.stringify(jobs, null, 2));
 const today = () => new Date().toLocaleDateString('fr-CA');
-const spentToday = () => [...jobs, ...photos, ...voices, ...songs, ...films].filter(j => j.day === today()).reduce((s, j) => s + j.cost, 0);
+const spentToday = () => [...jobs, ...photos, ...voices, ...songs, ...films, ...subStore.list].filter(j => j.day === today()).reduce((s, j) => s + j.cost, 0);
 const cost = (duration, resolution, hasImage) =>
   Math.round((duration * RATES[resolution] + (hasImage ? IMAGE_FEE : 0)) * 100) / 100;
 
@@ -468,6 +473,7 @@ function store(dir) {
   return { folder, list, save: () => fs.writeFileSync(file, JSON.stringify(list, null, 2)) };
 }
 const scripts = store('scenarios');
+const subStore = store('soustitres');
 const voiceStore = store('voix');
 const voices = voiceStore.list;
 const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo'];
@@ -1144,71 +1150,6 @@ const probe = file => new Promise(resolve => execFile(FFMPEG, ['-hide_banner', '
   resolve({ audio: /Audio:/.test(log), duration: d ? d[1] * 3600 + d[2] * 60 + Number(d[3]) : 0 });
 }));
 
-function clipPath({ kind, id, name }) {
-  if (kind === 'video') {
-    const j = jobs.find(x => x.id === id && !x.deleted && x.file);
-    if (j) return path.join(VIDEOS, j.file);
-  } else if (kind === 'photo') {
-    const p = photos.find(x => x.id === id && !x.deleted);
-    if (p && [p.original, ...p.files.map(f => f.file)].includes(name)) return path.join(PHOTOS, p.id, name);
-  }
-  throw fail('Un plan sélectionné n’existe plus.');
-}
-
-async function assemble(film, clips, voiceFile, musicFile, opts) {
-  const tmp = fs.mkdtempSync(path.join(filmStore.folder, 'tmp-'));
-  try {
-    const [w, h] = opts.aspect === '9:16' ? [720, 1280] : [1280, 720];
-    const fit = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1`;
-    const enc = ['-r', '25', '-c:v', 'libx264', '-profile:v', 'main', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '128k'];
-    const silence = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
-    const list = [];
-    let clipSound = false;
-    for (const [i, clip] of clips.entries()) {
-      const out = path.join(tmp, `${i}.mp4`);
-      if (clip.kind === 'photo') { // zoom lent
-        const n = opts.seconds * 25;
-        const zoom = `scale=${w * 2}:${h * 2}:force_original_aspect_ratio=increase,crop=${w * 2}:${h * 2},zoompan=z='1+0.12*on/${n}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${n}:s=${w}x${h}:fps=25,setsar=1`;
-        await ffmpeg(['-i', clip.file, ...silence, '-vf', zoom, '-frames:v', String(n), '-shortest', ...enc, out]);
-      } else {
-        const info = await probe(clip.file);
-        const own = info.audio && opts.ambiance;
-        clipSound ||= own;
-        // court fondu à chaque raccord ; le son des vidéos n'est baissé que sous une narration
-        const fade = info.duration > 1 ? `,afade=t=in:d=0.15,afade=t=out:st=${(info.duration - 0.2).toFixed(2)}:d=0.2` : '';
-        await ffmpeg(['-i', clip.file, ...(own ? [] : silence), '-map', '0:v:0', '-map', own ? '0:a:0' : '1:a:0', '-vf', fit,
-          ...(own ? ['-af', `volume=${(voiceFile ? 0.25 : 1) * opts.clipGain}${opts.clipGain > 1 ? ',alimiter=limit=0.95' : ''}${fade},apad`] : []), '-shortest', ...enc, out]);
-      }
-      list.push(`file '${i}.mp4'`);
-    }
-    fs.writeFileSync(path.join(tmp, 'liste.txt'), list.join('\n'));
-    const joined = path.join(tmp, 'joint.mp4');
-    await ffmpeg(['-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'liste.txt'), '-c', 'copy', joined]);
-    const total = (await probe(joined)).duration;
-    const inputs = ['-i', joined]; const filters = []; const mix = ['[0:a]'];
-    if (voiceFile) {
-      const d = (await probe(voiceFile)).duration;
-      if (d > total + 0.5) film.note = `La narration dépasse l'image de ${Math.round(d - total)} s : ajoutez des plans.`;
-      inputs.push('-i', voiceFile); filters.push(`[${mix.length}:a]aresample=48000,volume=${opts.voiceGain},apad[v]`); mix.push('[v]');
-    }
-    if (musicFile) {
-      inputs.push('-stream_loop', '-1', '-i', musicFile);
-      filters.push(`[${mix.length}:a]aresample=48000,volume=${(voiceFile ? 0.18 : clipSound ? 0.22 : 0.8) * opts.musicGain},afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 3)}:d=3[m]`); mix.push('[m]');
-    }
-    const output = path.join(filmStore.folder, `film-${film.id}.mp4`);
-    if (mix.length === 1) await ffmpeg(['-i', joined, '-c', 'copy', '-movflags', '+faststart', output]);
-    else {
-      filters.push(`${mix.join('')}amix=inputs=${mix.length}:duration=first:normalize=0,alimiter=limit=0.95[a]`);
-      await ffmpeg([...inputs, '-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', String(total), '-movflags', '+faststart', output]);
-    }
-    if (film.deleted) fs.rmSync(output, { force: true });
-    else { film.file = `film-${film.id}.mp4`; film.duration = Math.round(total); film.size = Math.round(fs.statSync(output).size / 1e5) / 10; await makePoster(filmStore.folder, film); }
-    film.status = 'prêt';
-  } catch (e) { film.status = 'échec'; film.error = e.message; }
-  fs.rmSync(tmp, { recursive: true, force: true });
-  filmStore.save();
-}
-
 // clip musical : chaque photo chante ses passages (Kling Avatar chez fal), la chanson d'origine reste la seule bande-son
 const FAL_KEY = process.env.FAL_KEY || '';
 const FAL_URL = process.env.FAL_BASE_URL || 'https://queue.fal.run';
@@ -1457,28 +1398,11 @@ async function newClip({ title, song, audio, singers, marks, aspect, consent }) 
   } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
 }
 
-// volumes en pourcentage du mélange automatique (100 = réglage d'origine)
-const gain = (v, max) => { const n = v === undefined || v === '' ? 100 : Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) / 100 : 1; };
-
-function newFilm({ title, clips, voice, music, aspect, seconds, ambiance, volumes = {} }) {
-  if (!HAS_FFMPEG) throw fail('Outil de montage (ffmpeg) absent du serveur.');
-  if (films.some(f => f.kind !== 'clip' && f.status === 'en cours' && !f.deleted)) throw fail('Un montage est déjà en cours.');
-  if (!Array.isArray(clips) || !clips.length || clips.length > 60) throw fail('Choisissez de 1 à 60 plans.');
-  const list = clips.map(c => ({ kind: c.kind, file: clipPath(c) }));
-  const find = (items, folder, id) => {
-    if (!id) return null;
-    const x = items.find(v => v.id === id && !v.deleted && v.file);
-    if (!x) throw fail('La narration ou la musique choisie n’existe plus.');
-    return path.join(folder, x.file);
-  };
-  const opts = { aspect: aspect === '9:16' ? '9:16' : '16:9', seconds: [4, 6, 8, 10].includes(Number(seconds)) ? Number(seconds) : 6, ambiance: !!ambiance,
-    voiceGain: gain(volumes?.voice, 200), musicGain: gain(volumes?.music, 300), clipGain: gain(volumes?.clips, 200) };
-  const voiceFile = find(voices, voiceStore.folder, voice), musicFile = find(songs, musicStore.folder, music);
-  const film = { id: Date.now().toString(36), day: today(), title: clean(title, 120) || 'Mon film', cost: 0, status: 'en cours' };
-  films.unshift(film); filmStore.save();
-  assemble(film, list, voiceFile, musicFile, opts);
-  return film;
-}
+// montage intelligent : import et assemblage (montage.js)
+const editor = require('./montage')({ FFMPEG, HAS_FFMPEG, ffmpeg, fail, clean, today, store, filmStore, films, makePoster: (f, i) => makePoster(f, i), VIDEOS, PHOTOS,
+  jobs: () => jobs, photos: () => photos, songs, songFolder: musicStore.folder, voices, voiceFolder: voiceStore.folder });
+const subtitling = require('./soustitres')({ ffmpeg, fail, clean, today, fal: falQueue, falKey: FAL_KEY, write: lyricText, parseJson, cap: DAILY_CAP, spent: spentToday,
+  editor, films, filmStore, makePoster: (f, i) => makePoster(f, i), records: subStore.list, save: subStore.save });
 
 function remove(kind, { id }) {
   const [list, persist, folder] = kind === 'voix' ? [voices, voiceStore.save, voiceStore.folder]
@@ -1677,8 +1601,10 @@ http.createServer(async (req, res) => {
     else if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) return send(403, { error: 'Accès refusé.' });
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST') {
+      // envoi direct d'un fichier depuis l'appareil ; l'en-tête particulier empêche un autre site de le déclencher
+      if (url.pathname === '/api/media/importer') return send(200, await editor.upload(req));
       if (!String(req.headers['content-type']).startsWith('application/json')) return send(415, { error: 'JSON attendu.' });
-      const body = await readJson(req, req.url === '/api/clip' ? 30e6 : 15e6);
+      const body = await readJson(req, ['/api/clip', '/api/montage', '/api/soustitres/incruster'].includes(req.url) ? 30e6 : 15e6);
       if (url.pathname === '/api/enrichir') return send(200, await enrich(body));
       if (url.pathname === '/api/image-video') return send(200, await createImage(body));
       if (url.pathname === '/api/generer') return send(200, await generate(body));
@@ -1691,7 +1617,11 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/voix/clone/supprimer') return send(200, await deleteClone(body));
       if (url.pathname === '/api/paroles') return send(200, await writeLyrics(body));
       if (url.pathname === '/api/musique') return send(200, await newSong(body));
-      if (url.pathname === '/api/montage') return send(200, newFilm(body));
+      if (url.pathname === '/api/montage') return send(200, editor.newFilm(body));
+      if (url.pathname === '/api/soustitres/transcrire') return send(200, await subtitling.transcribe(body));
+      if (url.pathname === '/api/soustitres/traduire') return send(200, await subtitling.translate(body));
+      if (url.pathname === '/api/soustitres/incruster') return send(200, subtitling.burn(body));
+      if (url.pathname === '/api/media/supprimer') return send(200, editor.removeMedia(body));
       if (url.pathname === '/api/clip') return send(200, await newClip(body));
       if (url.pathname === '/api/clip/analyse') return send(200, await analyseClip(body));
       const del = url.pathname.match(/^\/api\/(sequence|voix|scenario|musique|montage)\/supprimer$/);
@@ -1700,7 +1630,7 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/image') return send(200, newImage(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, media: editor.list(), mediaUsage: editor.usage(), transcripts: subtitling.list(), sttPrice: subtitling.price, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
@@ -1716,6 +1646,11 @@ http.createServer(async (req, res) => {
     if (poster) {
       const file = path.join(poster[1] === 'videos' ? VIDEOS : filmStore.folder, poster[2]);
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
+    }
+    const imported = url.pathname.match(/^\/importes\/(media-[a-z0-9]+\.(mp4|m4a|jpg|png))$/);
+    if (imported) {
+      const file = path.join(editor.folder, imported[1]), type = { mp4: 'video/mp4', m4a: 'audio/mp4', jpg: 'image/jpeg', png: 'image/png' }[imported[2]];
+      if (fs.existsSync(file)) return /^(mp4|m4a)$/.test(imported[2]) ? sendVideo(req, res, file, type) : send(200, fs.readFileSync(file), type);
     }
     const media = url.pathname.match(/^\/(musique\/chanson-[a-z0-9]+\.(mp3|wav)|montages\/film-[a-z0-9]+\.mp4)$/);
     if (media) {
@@ -1735,6 +1670,8 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/manifest.webmanifest') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'manifest.webmanifest')), 'application/manifest+json');
     const icon = url.pathname.match(/^\/img\/(icon-(?:180|192|512))\.png$/);
     if (icon) return send(200, fs.readFileSync(path.join(__dirname, 'public', 'img', icon[1] + '.png')), 'image/png');
+    if (url.pathname === '/montage.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'montage.js')), 'text/javascript; charset=utf-8');
+    if (url.pathname === '/soustitres.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'soustitres.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/studio.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'studio.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/scenario.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'scenario.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/enhance.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'enhance.js')), 'text/javascript; charset=utf-8');
