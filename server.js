@@ -17,7 +17,8 @@ const KEY = process.env.XAI_API_KEY || '';
 const BASE = process.env.XAI_BASE_URL || 'https://api.x.ai/v1';
 const VIDEO_MODEL = process.env.XAI_VIDEO_MODEL || 'grok-imagine-video-1.5-lite';
 const TEXT_MODEL = process.env.XAI_TEXT_MODEL || 'grok-4.7';
-const DAILY_CAP = Number(process.env.PLAFOND_JOUR_USD) || 21; // environ 20 €
+const DEFAULT_CAP = Number(process.env.PLAFOND_JOUR_USD) || 21; // environ 20 €
+let DAILY_CAP = DEFAULT_CAP; // modifiable depuis le tableau de bord
 const RATES = { '480p': 0.02, '720p': 0.03, '1080p': 0.14 }; // $/s, à vérifier sur la page tarifs xAI
 // formats acceptés tels quels par le service vidéo, et formats obtenus en recadrant l'un d'eux (ffmpeg)
 const ASPECTS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'];
@@ -26,7 +27,9 @@ const knownAspect = a => ASPECTS.includes(a) || Object.hasOwn(CROPPED, a);
 const IMAGE_FEE = 0.01;
 const PASSWORD = process.env.APP_PASSWORD || '';
 if (PASSWORD && PASSWORD.length < 12) throw new Error('APP_PASSWORD : 12 caractères minimum.');
-if (process.env.RENDER && !PASSWORD) throw new Error('APP_PASSWORD est obligatoire en ligne.');
+// comptes clients (Supabase) : ils remplacent le mot de passe unique dès que les clés sont en place
+const comptes = require('./comptes')({ env: process.env, fail: (...a) => fail(...a), page: (...a) => loginPage(...a), purge: id => purge(id), settings: () => admin.settings });
+if (process.env.RENDER && !PASSWORD && !comptes.enabled) throw new Error('APP_PASSWORD est obligatoire en ligne.');
 const DATA = process.env.DATA_DIR || __dirname; // disque persistant en ligne
 const VIDEOS = path.join(DATA, 'videos');
 const HISTORY = path.join(VIDEOS, 'historique.json');
@@ -42,7 +45,7 @@ const PHOTO_HISTORY = path.join(PHOTOS, 'historique.json');
 fs.mkdirSync(PHOTOS, { recursive: true });
 let photos = fs.existsSync(PHOTO_HISTORY) ? JSON.parse(fs.readFileSync(PHOTO_HISTORY, 'utf8')) : [];
 for (const p of photos) if (p.status === 'en cours') p.status = 'interrompu';
-const savePhotos = () => fs.writeFileSync(PHOTO_HISTORY, JSON.stringify(photos, null, 2));
+const savePhotos = () => { comptes.settle('photo', photos, savePhotos); fs.writeFileSync(PHOTO_HISTORY, JSON.stringify(photos, null, 2)); };
 // prompt maître de retouche, modifiable sans toucher au code
 const PHOTO_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'photo.md'), 'utf8').trim();
 
@@ -181,8 +184,9 @@ function newImage({ prompt, style, aspect, resolution }) {
   if (NUDE.test(text.replace(bareLimbs, ''))) throw fail('Demande refusée : pas de nudité ni de contenu sexuel.');
   if (!OPENAI_KEY) throw fail('La création d’image n’est pas disponible (clé manquante).');
   const [pixels, price] = IMAGE_SIZES[resolution];
-  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  const job = { id: Date.now().toString(36), day: today(), created: true, cost: price, status: 'en cours', files: [] };
+  comptes.budget(price);
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw capFail();
+  const job = { id: Date.now().toString(36), day: today(), ...comptes.mark(), created: true, cost: price, status: 'en cours', files: [] };
   photos.unshift(job); savePhotos();
   (async () => {
     const r = await fetch(OPENAI_URL + '/images/generations', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
@@ -312,8 +316,9 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
   if (fal && !FAL_KEY) throw fail('Cet outil n’est pas configuré : ajoutez la clé FAL_KEY (fal.ai) dans Render.');
   if (change || fal) local = false;
   const price = tool === 'hd' ? HD_PRICE : tool === 'detourage' ? CUT_PRICE : local === true ? 0 : photoPrice(quality);
-  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  const job = { id: Date.now().toString(36), day: today(), size: proSize(width, height, quality === '2k' ? 2048 * 1152 : undefined), reserve: price, smallSize: proSize(width, height, 2048 * 1152), cost: price, status: 'en cours', files: [] };
+  if (price) comptes.budget(price);
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw capFail();
+  const job = { id: Date.now().toString(36), day: today(), ...comptes.mark(), size: proSize(width, height, quality === '2k' ? 2048 * 1152 : undefined), reserve: price, smallSize: proSize(width, height, 2048 * 1152), cost: price, status: 'en cours', files: [] };
   const source = /^data:image\/(png|jpeg|webp);base64,/.test(original || '') ? original : image;
   const [, ext, data] = source.match(/^data:image\/([a-z]+);base64,(.+)$/);
   job.original = `original.${ext === 'jpeg' ? 'jpg' : ext}`;
@@ -356,8 +361,9 @@ async function createImage({ prompt, aspect, look = 'chaud' }) {
   if (!knownAspect(aspect)) throw fail('Format inconnu.');
   if (!Object.hasOwn(LOOKS, look)) throw fail('Ambiance inconnue.');
   if (!OPENAI_KEY) throw fail('La création d’image n’est pas disponible (clé manquante).');
-  if (spentToday() + IMAGE_RESERVE > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  const job = { id: Date.now().toString(36), day: today(), created: true, cost: IMAGE_RESERVE, status: 'en cours', files: [] };
+  comptes.budget(IMAGE_RESERVE);
+  if (spentToday() + IMAGE_RESERVE > DAILY_CAP + 1e-9) throw capFail();
+  const job = { id: Date.now().toString(36), day: today(), ...comptes.mark(), created: true, cost: IMAGE_RESERVE, status: 'en cours', files: [] };
   photos.unshift(job); savePhotos();
   try {
     const r = await fetch(OPENAI_URL + '/images/generations', {
@@ -383,7 +389,7 @@ async function createImage({ prompt, aspect, look = 'chaud' }) {
 }
 
 function deletePhoto({ id }) {
-  const job = photos.find(p => p.id === id && !p.deleted);
+  const job = photos.find(p => p.id === id && !p.deleted && comptes.mine(p));
   if (!job) throw fail('Photo inconnue.', 404);
   fs.rmSync(path.join(PHOTOS, job.id), { recursive: true, force: true });
   job.deleted = true; job.files = []; delete job.original; savePhotos(); // le coût reste compté
@@ -391,8 +397,9 @@ function deletePhoto({ id }) {
 }
 
 let jobs = fs.existsSync(HISTORY) ? JSON.parse(fs.readFileSync(HISTORY, 'utf8')) : [];
-const save = () => fs.writeFileSync(HISTORY, JSON.stringify(jobs, null, 2));
+const save = () => { comptes.settle('video', jobs, save); fs.writeFileSync(HISTORY, JSON.stringify(jobs, null, 2)); };
 const today = () => new Date().toLocaleDateString('fr-CA');
+const capFail = message => fail(comptes.paying() ? 'Le service a atteint sa limite du jour. Réessayez demain.' : message || `Plafond du jour atteint (${DAILY_CAP} $).`);
 const spentToday = () => [...jobs, ...photos, ...voices, ...songs, ...films, ...subStore.list].filter(j => j.day === today()).reduce((s, j) => s + j.cost, 0);
 const cost = (duration, resolution, hasImage) =>
   Math.round((duration * RATES[resolution] + (hasImage ? IMAGE_FEE : 0)) * 100) / 100;
@@ -470,7 +477,8 @@ function store(dir) {
   const folder = path.join(DATA, dir); fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, 'historique.json');
   const list = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
-  return { folder, list, save: () => fs.writeFileSync(file, JSON.stringify(list, null, 2)) };
+  const save = () => { comptes.settle(dir, list, save); fs.writeFileSync(file, JSON.stringify(list, null, 2)); };
+  return { folder, list, save };
 }
 const scripts = store('scenarios');
 const subStore = store('soustitres');
@@ -508,12 +516,12 @@ async function writeScript({ subject, type, scenes, aspect = '16:9', look = 'doc
   if (!KEY) throw fail('Clé Grok absente : scénario impossible.');
   const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion. Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur) et les dialogues. "son" décrit les bruits et l'ambiance sonore, sans musique : quand un bruit ou une ambiance se poursuit d'une séquence à la suivante (même lieu, même action), reprends exactement les mêmes mots et précise qu'il continue. Si la demande contient déjà un scénario ou un découpage, suis-le fidèlement : recopie mot pour mot ses narrations et ses répliques, avec le nom de qui parle, sans rien ajouter ni raccourcir. "dialogues" reste vide quand aucune réplique n'est prévue. N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":"","dialogues":"","son":""}]}`, subject);
   if (!Array.isArray(out.scenes) || !out.scenes.length) throw fail('Scénario vide, réessayez.', 502);
-  const item = { id: Date.now().toString(36), day: today(), type, aspect, look, subject, title: String(out.titre || subject).slice(0, 120), univers: String(out.univers || '').slice(0, 4000),
+  const item = { id: Date.now().toString(36), day: today(), ...comptes.mark(), type, aspect, look, subject, title: String(out.titre || subject).slice(0, 120), univers: String(out.univers || '').slice(0, 4000),
     scenes: out.scenes.slice(0, count).map(x => ({ title: String(x?.titre || ''), summary: String(x?.resume || ''), narration: String(x?.narration || ''), dialogues: String(x?.dialogues || '').slice(0, 1000), sound: String(x?.son || '').slice(0, 500), prompt: '' })) };
   scripts.list.unshift(item); scripts.save(); return item;
 }
 
-const findScript = id => scripts.list.find(x => x.id === id && !x.deleted) || (() => { throw fail('Scénario inconnu.', 404); })();
+const findScript = id => scripts.list.find(x => x.id === id && !x.deleted && comptes.mine(x)) || (() => { throw fail('Scénario inconnu.', 404); })();
 
 async function detailScript({ id }) {
   const item = findScript(id);
@@ -557,7 +565,7 @@ function updateScene({ id, index, prompt, narration, image, videoId, resolution 
   if (typeof prompt === 'string') scene.prompt = prompt.trim().slice(0, 3000);
   if (typeof narration === 'string') scene.narration = narration.trim().slice(0, 500);
   if (image === '' || /^\/photos\/[a-z0-9]+\/(original|edition|naturel|modification|restauration|hd)\.(jpg|png|webp)$/.test(image || '')) scene.image = image;
-  if (videoId && jobs.some(j => j.id === videoId)) scene.videoId = videoId;
+  if (videoId && jobs.some(j => j.id === videoId && comptes.mine(j))) scene.videoId = videoId;
   if (Object.hasOwn(RATES, resolution || '')) item.resolution = resolution;
   scripts.save(); return item;
 }
@@ -582,8 +590,9 @@ async function speak({ text, voice, speed = 1, pitch = 'normale', tone = 'normal
   if (!KEY) throw fail('Clé Grok absente : voix impossible.');
   const spoken = [PITCHES[pitch], TONES[tone]].filter(Boolean).reduce((t, tag) => `<${tag}>${t}</${tag}>`, text);
   const price = Math.round(spoken.length * VOICE_RATE * 10000) / 10000;
-  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  const item = { id: Date.now().toString(36), day: today(), text, voice, cost: price };
+  comptes.budget(price);
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw capFail();
+  const item = { id: Date.now().toString(36), day: today(), ...comptes.mark(), text, voice, cost: price };
   voices.unshift(item); voiceStore.save(); // réservé avant l'appel pour que le plafond tienne
   try {
     const r = await fetch(BASE + '/tts', { method: 'POST', headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
@@ -619,7 +628,7 @@ async function toMp3(audio, out, seconds) {
 async function importVoice({ audio, name }) {
   const id = Date.now().toString(36), file = `voix-${id}.mp3`;
   await toMp3(audio, path.join(voiceStore.folder, file), 900);
-  const item = { id, day: today(), text: clean(name, 80) || 'Note vocale', voice: 'personnelle', cost: 0, file };
+  const item = { id, day: today(), ...comptes.mark(), text: clean(name, 80) || 'Note vocale', voice: 'personnelle', cost: 0, file };
   voices.unshift(item); voiceStore.save(); return item;
 }
 
@@ -642,7 +651,9 @@ async function eleven(route, options = {}) {
   e.upstream = r.status; throw e;
 }
 
+const ownerOnly = what => { if (comptes.paying()) throw fail(`${what} : pas encore ouvert aux comptes clients.`, 403); };
 async function listClones() {
+  if (comptes.paying()) return { ready: false, reserved: true, voices: [] };
   if (!ELEVEN_KEY) return { ready: false, voices: [] };
   const data = await (await eleven('/v2/voices?page_size=100&category=cloned')).json();
   return { ready: true, voices: (data.voices || []).map(v => ({ id: v.voice_id, name: String(v.name || 'Sans nom') })) };
@@ -650,6 +661,7 @@ async function listClones() {
 const findClone = async id => (await listClones()).voices.find(v => v.id === id) || (() => { throw fail('Voix clonée introuvable.', 404); })();
 
 async function cloneVoice({ name, audio, consent }) {
+  ownerOnly('Voix clonée');
   name = clean(name, 60);
   if (!name) throw fail('Donnez un nom à cette voix.');
   if (consent !== true) throw fail('Confirmez que cette voix est la vôtre, ou que vous avez l’accord de la personne.');
@@ -667,17 +679,20 @@ async function cloneVoice({ name, audio, consent }) {
 }
 
 async function deleteClone({ id }) {
+  ownerOnly('Voix clonée');
   await findClone(id); // seulement une voix clonée de la liste
   await eleven('/v1/voices/' + encodeURIComponent(id), { method: 'DELETE' });
   return { ok: true };
 }
 
 async function speakClone({ text, id, speed }) {
+  ownerOnly('Voix clonée');
   if (text.length > 10000) throw fail('10 000 caractères maximum avec une voix clonée.');
   const clone = await findClone(id);
   const price = Math.round(text.length * ELEVEN_RATE * 10000) / 10000;
-  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
-  const item = { id: Date.now().toString(36), day: today(), text, voice: clone.name, cost: price };
+  comptes.budget(price);
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw capFail();
+  const item = { id: Date.now().toString(36), day: today(), ...comptes.mark(), text, voice: clone.name, cost: price };
   voices.unshift(item); voiceStore.save(); // réservé avant l'appel pour que le plafond tienne
   try {
     const r = await eleven(`/v1/text-to-speech/${encodeURIComponent(id)}?output_format=mp3_44100_128`, {
@@ -1118,7 +1133,8 @@ async function newSong(body) {
   const count = body.versions === '1' ? 1 : 2;
   const long = isLong(body.duration) || body.quality === 'superieure', minutes = LENGTHS[body.duration] ? Number(body.duration) : 3;
   const price = scene ? ACE_PRICE : studio ? Math.round(minutes * STUDIO_RATE * 100) / 100 : long ? MUSIC_LONG_PRICE : MUSIC_PRICE;
-  const capCheck = () => { if (spentToday() + count * price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`); };
+  const capCheck = () => { comptes.budget(count * price); if (spentToday() + count * price > DAILY_CAP + 1e-9) throw capFail(); };
+  if (studio) ownerOnly('Le moteur « Studio »');
   capCheck();
   if (sung && !lyrics) lyrics = (await writeLyrics(body)).lyrics; // texte non préparé : l'IA l'écrit, commun aux deux versions
   capCheck();
@@ -1128,7 +1144,7 @@ async function newSong(body) {
   const engine = scene ? { engine: 'scene', seconds: minutes * 60, ...request } : studio ? { engine: 'studio', length: minutes * 60000, instrumental: !sung } : {};
   const base = Date.now().toString(36);
   for (let i = 1; i <= count; i++) {
-    const item = { id: base + i, day: today(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt, long, ...engine, cost: price, status: 'en cours' };
+    const item = { id: base + i, day: today(), ...comptes.mark(), title: `${clean(body.theme, 50) || 'Chanson'} (version ${i})`, prompt, long, ...engine, cost: price, status: 'en cours' };
     songs.unshift(item); makeSong(item);
   }
   musicStore.save(); return { ok: true, lyrics };
@@ -1317,7 +1333,7 @@ async function makeClip(film, tmp, shots, aspect) {
 // la chanson choisie (ou importée) en MP3, 5 minutes au plus
 async function clipTrack({ song, audio }, track) {
   if (!song) return toMp3(audio, track, 300);
-  const found = songs.find(x => x.id === song && !x.deleted && x.file);
+  const found = songs.find(x => x.id === song && !x.deleted && x.file && comptes.mine(x));
   if (!found) throw fail('La chanson choisie n’existe plus.');
   await ffmpeg(['-i', path.join(musicStore.folder, found.file), '-vn', '-map_metadata', '-1', '-t', '300', '-ar', '44100', '-b:a', '128k', track]);
 }
@@ -1389,9 +1405,10 @@ async function newClip({ title, song, audio, singers, marks, aspect, consent }) 
     const sung = shots.reduce((s, p) => s + (p.who === 'instrumental' ? 0 : (p.to - p.from) * p.photos.length), 0);
     if (!sung) throw fail('Indiquez au moins une séquence chantée.');
     const price = sung * CLIP_RATE;
-    if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Ce clip coûterait ${price.toFixed(2)} $ : plafond du jour atteint (${DAILY_CAP} $).`);
+    comptes.budget(price);
+    if (spentToday() + price > DAILY_CAP + 1e-9) throw capFail(`Ce clip coûterait ${price.toFixed(2)} $ : plafond du jour atteint (${DAILY_CAP} $).`);
     busyClip(); purgeClipCache();
-    const film = { id: Date.now().toString(36), day: today(), kind: 'clip', title: clean(title, 120) || 'Clip musical', cost: 0, status: 'en cours' };
+    const film = { id: Date.now().toString(36), day: today(), ...comptes.mark(), kind: 'clip', title: clean(title, 120) || 'Clip musical', cost: 0, hold: price, status: 'en cours' };
     films.unshift(film); filmStore.save();
     makeClip(film, tmp, shots, Object.hasOwn(CLIP_SIZES, aspect) ? aspect : '16:9');
     return film;
@@ -1400,8 +1417,8 @@ async function newClip({ title, song, audio, singers, marks, aspect, consent }) 
 
 // montage intelligent : import et assemblage (montage.js)
 const editor = require('./montage')({ FFMPEG, HAS_FFMPEG, ffmpeg, fail, clean, today, store, filmStore, films, makePoster: (f, i) => makePoster(f, i), VIDEOS, PHOTOS,
-  jobs: () => jobs, photos: () => photos, songs, songFolder: musicStore.folder, voices, voiceFolder: voiceStore.folder });
-const subtitling = require('./soustitres')({ ffmpeg, fail, clean, today, fal: falQueue, falKey: FAL_KEY, write: lyricText, parseJson, cap: DAILY_CAP, spent: spentToday,
+  mine: comptes.mine, mark: comptes.mark, paying: comptes.paying, jobs: () => jobs, photos: () => photos, songs, songFolder: musicStore.folder, voices, voiceFolder: voiceStore.folder });
+const subtitling = require('./soustitres')({ ffmpeg, fail, clean, today, fal: falQueue, falKey: FAL_KEY, write: lyricText, parseJson, capNow: () => DAILY_CAP, spent: spentToday, capFail, budget: comptes.budget, mine: comptes.mine, mark: comptes.mark,
   editor, films, filmStore, makePoster: (f, i) => makePoster(f, i), records: subStore.list, save: subStore.save });
 
 function remove(kind, { id }) {
@@ -1409,7 +1426,7 @@ function remove(kind, { id }) {
     : kind === 'scenario' ? [scripts.list, scripts.save, scripts.folder]
     : kind === 'musique' ? [songs, musicStore.save, musicStore.folder]
     : kind === 'montage' ? [films, filmStore.save, filmStore.folder] : [jobs, () => save(), VIDEOS];
-  const item = list.find(x => x.id === id && !x.deleted);
+  const item = list.find(x => x.id === id && !x.deleted && comptes.mine(x));
   if (!item) throw fail('Élément inconnu.', 404);
   for (const f of [item.file, item.poster]) if (f) fs.rmSync(path.join(folder, f), { force: true });
   item.deleted = true; delete item.file; persist(); // le coût reste compté
@@ -1430,9 +1447,10 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   const rules = [DIALOGUE_RULES, DIALOGUE_SHORT].find(r => finalPrompt.length + r.length + 2 <= VIDEO_PROMPT_MAX);
   if (!rules) throw fail('Prompt trop long : raccourcissez-le (environ 3700 caractères au plus).');
   const price = cost(duration, resolution, !!image);
-  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
+  comptes.budget(price);
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw capFail();
 
-  const job = { id: Date.now().toString(36), day: today(), prompt: finalPrompt, duration, resolution, aspect,
+  const job = { id: Date.now().toString(36), day: today(), ...comptes.mark(), prompt: finalPrompt, duration, resolution, aspect,
     hasImage: !!image, cost: KEY ? price : 0, status: 'en cours', simulation: !KEY };
   jobs.unshift(job); save(); // réservé avant l'appel pour que le plafond tienne
   if (!KEY) { job.status = 'simulé'; save(); return job; }
@@ -1535,24 +1553,54 @@ function authorized(req) {
   return !!m && Number(m[1]) > Date.now() && crypto.timingSafeEqual(Buffer.from(m[2], 'hex'), Buffer.from(sign(m[1]), 'hex'));
 }
 
-const loginPage = message => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connexion · FideliA Studio AI</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/img/icon-192.png"><link rel="apple-touch-icon" href="/img/icon-180.png"><meta name="theme-color" content="#0d1019"><meta name="apple-mobile-web-app-title" content="FideliA">
+// une seule page pour le mot de passe unique et pour les comptes clients
+const EYE = `<button type="button" id="eye" aria-label="Afficher le mot de passe" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M4 4l16 16" style="display:none"/></svg></button>`;
+const EYE_JS = `const eye=document.getElementById('eye'),field=document.getElementById('password');
+eye.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';eye.setAttribute('aria-pressed',show);eye.setAttribute('aria-label',show?'Masquer le mot de passe':'Afficher le mot de passe');document.getElementById('slash').style.display=show?'':'none'};
+field.form.onsubmit=()=>{field.type='password'};`;
+const passwordField = (autocomplete, label = 'Mot de passe', min = 0) => `<label for="password">${label}</label><div class="field"><input id="password" name="password" type="password" autocomplete="${autocomplete}" autocapitalize="off" spellcheck="false" required${min ? ` minlength="${min}" maxlength="72"` : ''}>${EYE}</div>`;
+const emailField = `<label for="email">Adresse e-mail</label><input id="email" name="email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required maxlength="200">`;
+// retour d'un lien reçu par e-mail : le jeton est après « # », seul le navigateur le voit
+const LINK_JS = `const h=new URLSearchParams(location.hash.slice(1)),token=h.get('access_token'),msg=document.querySelector('[role=status]');
+if(location.hash)history.replaceState(null,'',location.pathname);
+const send=async password=>{msg.textContent='Connexion…';const r=await fetch('/auth/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,password})}).then(r=>r.json()).catch(()=>({error:'Connexion impossible, réessayez.'}));if(r.ok)location.replace('/');else msg.textContent=r.error;};
+if(h.get('error'))msg.textContent='La connexion n’a pas abouti : lien expiré, déjà utilisé, ou accès refusé.';
+else if(token&&h.get('type')==='recovery'){document.getElementById('entry').hidden=true;const f=document.getElementById('renew');f.hidden=false;f.onsubmit=e=>{e.preventDefault();send(f.querySelector('input').value);};}
+else if(token)send();`;
+
+const GOOGLE_G = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285f4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-8z"/><path fill="#34a853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/><path fill="#fbbc05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.4V7H2.1a11 11 0 0 0 0 10z"/><path fill="#ea4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.8C6.7 7.2 9.1 5.4 12 5.4z"/></svg>';
+const googleButton = `<a class="google" href="/connexion/google">${GOOGLE_G}<span>Continuer avec Google</span></a><p class="legal">En continuant, vous confirmez avoir 18 ans ou plus et accepter les <a href="/cgu" target="_blank">CGU</a> et les <a href="/cgv" target="_blank">CGV</a>. Vos données : <a href="/confidentialite" target="_blank">politique de confidentialité</a>.</p>`;
+
+function loginPage(view, { message = '', ok = false, min = 10, google = false } = {}) {
+  const title = { password: 'Connexion', login: 'Connexion', signup: 'Créer un compte', forgot: 'Mot de passe oublié', unsubscribe: 'Désinscription' }[view];
+  const status = `<p role="status"${ok ? ' class="ok"' : ''}>${message}</p>`;
+  const form = (action, body) => `<form method="post" action="${action}" id="entry"><img src="/img/logo.jpg" alt="FideliA Studio AI">${body}<nav style="font-size:13px;text-align:center"><a href="/mentions-legales">Mentions légales</a> · <a href="/cgu">CGU</a> · <a href="/cgv">CGV</a> · <a href="/confidentialite">Confidentialité</a></nav></form>`;
+  const body = view === 'password' ? form('/connexion', `
+<input type="hidden" name="username" value="fidelia" autocomplete="username">${passwordField('current-password')}
+<button>Se connecter</button>${status}`)
+    : view === 'login' ? form('/connexion', `<h1>Connexion</h1>${emailField}${passwordField('current-password')}
+<button>Se connecter</button>${status}${google ? googleButton : ''}<div class="links"><a href="/inscription">Créer un compte</a><a href="/oubli">Mot de passe oublié ?</a></div>`)
+      + `<form id="renew" hidden><h1>Nouveau mot de passe</h1><input type="password" autocomplete="new-password" placeholder="${min} caractères au moins" aria-label="Nouveau mot de passe" required minlength="${min}" maxlength="72"><button>Enregistrer</button></form>`
+    : view === 'signup' ? form('/inscription', `<h1>Créer un compte</h1>${emailField}${passwordField('new-password', `Mot de passe (${min} caractères au moins)`, min)}
+<label class="tick"><input type="checkbox" name="accord" value="oui" required><span>J’ai 18 ans ou plus et j’accepte les <a href="/cgu" target="_blank">conditions d’utilisation</a> et les <a href="/cgv" target="_blank">conditions de vente</a>. Mes données : <a href="/confidentialite" target="_blank">politique de confidentialité</a>.</span></label>
+<label class="tick"><input type="checkbox" name="nouveautes" value="oui"><span>Je souhaite recevoir les nouveautés et les offres par e-mail (facultatif).</span></label>
+<button>Créer mon compte</button>${status}${google ? googleButton : ''}<div class="links"><a href="/connexion">J’ai déjà un compte</a></div>`)
+    : view === 'unsubscribe' ? `<form method="post" id="entry"><h1>Ne plus recevoir les nouveautés ?</h1><button>Confirmer la désinscription</button><div class="links"><a href="/">Retour à l’application</a></div></form>`
+    : form('/oubli', `<h1>Mot de passe oublié</h1>${emailField}
+<button>Recevoir un lien</button>${status}<div class="links"><a href="/connexion">Retour à la connexion</a></div>`);
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · FideliA Studio AI</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/img/icon-192.png"><link rel="apple-touch-icon" href="/img/icon-180.png"><meta name="theme-color" content="#0d1019"><meta name="apple-mobile-web-app-title" content="FideliA">
 <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1019;color:#f2f3f7;font:15px system-ui,sans-serif;padding:16px}
 form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px;background:#141926;border:1px solid #c8922f;border-radius:16px;padding:22px}
-img{width:100%;border-radius:10px;background:#000}input,button{font:inherit;min-height:48px;border-radius:10px;padding:0 14px}
+img{width:100%;border-radius:10px;background:#000}input:not([type=checkbox]),button{font:inherit;min-height:48px;border-radius:10px;padding:0 14px}
 input{background:#0b0d14;color:#f2f3f7;border:1px solid #3a4256}
-a{color:#f6c760}button{border:1px solid #fff0b8;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);color:#17130a;font-weight:800;cursor:pointer}p{margin:0;color:#ffc857}.field{position:relative}.field input{width:100%;padding-right:56px}#eye{position:absolute;right:0;top:0;width:52px;height:100%;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;background:none;border:0;color:#f6c760}</style></head><body>
-<form method="post" action="/connexion"><img src="/img/logo.jpg" alt="FideliA Studio AI">
-<input type="hidden" name="username" value="fidelia" autocomplete="username">
-<label for="password">Mot de passe</label><div class="field"><input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required autofocus>
-<button type="button" id="eye" aria-label="Afficher le mot de passe" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M4 4l16 16" style="display:none"/></svg></button></div>
-<button>Se connecter</button><p>${message}</p><nav style="font-size:13px;text-align:center"><a href="/mentions-legales">Mentions légales</a> · <a href="/cgu">CGU</a> · <a href="/cgv">CGV</a> · <a href="/confidentialite">Confidentialité</a></nav></form>
-<script>const eye=document.getElementById('eye'),field=document.getElementById('password');
-eye.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';eye.setAttribute('aria-pressed',show);eye.setAttribute('aria-label',show?'Masquer le mot de passe':'Afficher le mot de passe');document.getElementById('slash').style.display=show?'':'none'};
-field.form.onsubmit=()=>{field.type='password'};</script></body></html>`;
+a{color:#f6c760}h1{font-size:19px;margin:0}.ok{color:#7ee2a8}.tick{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.45}.tick input{width:22px;height:22px;flex:none}.links{display:flex;justify-content:space-between;gap:12px;font-size:14px}.google{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;border-radius:10px;background:#fff;color:#1f1f1f;font-weight:600;text-decoration:none}p.legal{color:#aab1c3;font-size:12px;text-align:center}[hidden]{display:none!important}button{border:1px solid #fff0b8;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);color:#17130a;font-weight:800;cursor:pointer}p{margin:0;color:#ffc857}.field{position:relative}.field input{width:100%;padding-right:56px}#eye{position:absolute;right:0;top:0;width:52px;height:100%;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;background:none;border:0;color:#f6c760}</style></head><body>
+${body}
+<script>if(document.getElementById('eye')){${EYE_JS}}${view === 'login' ? LINK_JS : ''}</script></body></html>`;
+}
 
 async function login(req, res) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim();
-  const page = (status, message) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(loginPage(message)); };
+  const page = (status, message) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(loginPage('password', { message })); };
   if (req.method !== 'POST') return page(200, '');
   let body = '';
   for await (const chunk of req) { body += chunk; if (body.length > 2000) return page(413, 'Requête trop longue.'); }
@@ -1582,12 +1630,66 @@ function sendVideo(req, res, file, type = 'video/mp4') {
   fs.createReadStream(file, { start, end }).pipe(res);
 }
 
+// tableau de bord : réglages appliqués dès leur enregistrement
+const admin = require('./admin')({ env: process.env, data: DATA, comptes, fail, clean, purge: id => purge(id),
+  items: () => STORES.filter(([name]) => name !== 'scenarios').map(([name, list]) => [name, list()]),
+  onSettings: s => { DAILY_CAP = s.plafondJour ?? DEFAULT_CAP; editor.setClientQuota(s.quotaClientMo); } });
+// ce que les comptes suivent : débits, solde et suppression d'un compte
+const STORES = [
+  ['video', () => jobs, save, VIDEOS], ['photo', () => photos, savePhotos, PHOTOS], ['voix', () => voices, voiceStore.save, voiceStore.folder],
+  ['musique', () => songs, musicStore.save, musicStore.folder], ['montages', () => films, filmStore.save, filmStore.folder],
+  ['soustitres', () => subStore.list, subStore.save, subStore.folder], ['scenarios', () => scripts.list, scripts.save, scripts.folder],
+  ['importes', () => editor.all(), editor.save, editor.folder]];
+for (const [name, list, persist] of STORES) comptes.track(name, list, persist);
+
+// compte supprimé : fichiers et textes effacés ; seuls restent les coûts, pour le plafond et les comptes
+function purge(userId) {
+  for (const [name, list, persist, folder] of STORES) {
+    for (const item of list()) {
+      if (item.owner !== userId) continue;
+      if (name === 'photo') fs.rmSync(path.join(folder, item.id), { recursive: true, force: true });
+      for (const f of [item.file, item.poster]) if (f) fs.rmSync(path.join(folder, f), { force: true });
+      for (const k of Object.keys(item)) if (!['id', 'day', 'cost', 'kind'].includes(k)) delete item[k];
+      item.deleted = true; item.cost ||= 0; if (name === 'photo') item.files = [];
+    }
+    persist();
+  }
+  admin.forgetRecipient(userId);
+}
+
+const shown = x => !x.deleted && comptes.mine(x);
+// fonction à laquelle appartient une demande, pour pouvoir la fermer aux clients
+const FEATURE_ROUTES = [[/^\/api\/(generer|image-video|scenario)/, 'video'], [/^\/api\/(photo|image)$/, 'photo'], [/^\/api\/voix/, 'voix'], [/^\/api\/(musique|paroles)/, 'musique'],
+  [/^\/api\/clip/, 'clip'], [/^\/api\/(montage|media\/importer)/, 'montage'], [/^\/api\/soustitres/, 'soustitres']];
+const closedFeature = pathname => !/\/supprimer$/.test(pathname) && FEATURE_ROUTES.some(([route, name]) => route.test(pathname) && admin.settings.fermees.includes(name));
+const maintenancePage = message => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maintenance · FideliA Studio AI</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;background:#0d1019;color:#f2f3f7;font:16px system-ui,sans-serif;padding:24px"><div><img src="/img/logo.jpg" alt="FideliA Studio AI" style="max-width:320px;width:100%;border-radius:10px"><h1>Maintenance en cours</h1><p>${message.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</p><form method="post" action="/deconnexion"><button style="font:inherit;min-height:48px;padding:0 20px;border-radius:10px">Se déconnecter</button></form></div></body></html>`;
+// un fichier n'est servi qu'à son propriétaire
+const owns = (list, test) => !comptes.enabled || list.some(x => !x.deleted && test(x) && comptes.mine(x));
+const named = name => x => x.file === name || x.poster === name;
+const TEXT_ROUTES = new Set(['/api/enrichir', '/api/scenario', '/api/scenario/detail', '/api/paroles', '/api/soustitres/traduire', '/api/clip/analyse']);
+
 http.createServer(async (req, res) => {
   const send = (status, data, type = 'application/json') => {
     res.writeHead(status, { 'Content-Type': type }); res.end(type === 'application/json' ? JSON.stringify(data) : data);
   };
   try {
     if (req.url === '/sante') return send(200, { ok: true, version: String(process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7) });
+    if (comptes.enabled) {
+      if (await comptes.route(req, res)) return;
+      if (PUBLIC.has(req.url)) return await comptes.run(null, () => serve(req, res, send));
+      const user = await comptes.authenticate(req);
+      if (!user) {
+        if (req.url === '/') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
+        return send(401, { error: 'Session expirée, reconnectez-vous.' });
+      }
+      if (admin.settings.maintenance && !user.admin) {
+        const message = admin.settings.message || 'L’application revient très vite.';
+        if (req.url === '/') return send(503, maintenancePage(message), 'text/html; charset=utf-8');
+        return send(503, { error: `Maintenance en cours. ${message}` });
+      }
+      if (req.url === '/api/etat') res.setHeader('Set-Cookie', comptes.session(user)); // prolonge la session à chaque visite
+      return await comptes.run(user, () => serve(req, res, send));
+    }
     if (PASSWORD) {
       if (req.url === '/connexion') return await login(req, res);
       if (req.url === '/deconnexion' && req.method === 'POST') { res.writeHead(303, { 'Set-Cookie': sessionCookie('', 0), Location: '/connexion' }); return res.end(); }
@@ -1599,12 +1701,25 @@ http.createServer(async (req, res) => {
     }
     // sans mot de passe : usage local uniquement, on refuse les autres noms d'hôte
     else if (![`localhost:${PORT}`, `127.0.0.1:${PORT}`].includes(req.headers.host)) return send(403, { error: 'Accès refusé.' });
+    await serve(req, res, send);
+  } catch (e) { send(e.status || 500, { error: e.message }); }
+}).listen(PORT, PASSWORD || comptes.enabled ? '0.0.0.0' : '127.0.0.1', () => console.log(`FideliA Studio AI : http://localhost:${PORT} ${KEY ? '' : '(mode simulation)'}`));
+
+// la demande, une fois l'identité vérifiée
+async function serve(req, res, send) {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST') {
+      if (comptes.paying() && closedFeature(url.pathname)) return send(503, { error: 'Cette fonction est momentanément indisponible.' });
       // envoi direct d'un fichier depuis l'appareil ; l'en-tête particulier empêche un autre site de le déclencher
       if (url.pathname === '/api/media/importer') return send(200, await editor.upload(req));
       if (!String(req.headers['content-type']).startsWith('application/json')) return send(415, { error: 'JSON attendu.' });
       const body = await readJson(req, ['/api/clip', '/api/montage', '/api/soustitres/incruster'].includes(req.url) ? 30e6 : 15e6);
+      if (TEXT_ROUTES.has(url.pathname)) comptes.budget(0); // services offerts : réservés aux comptes qui ont des crédits
+      if (comptes.enabled) {
+        if (url.pathname === '/api/compte/supprimer') { const out = await comptes.remove(body); res.setHeader('Set-Cookie', comptes.logout()); return send(200, out); }
+        if (url.pathname === '/api/compte/preferences') return send(200, await comptes.preferences(body));
+        if (url.pathname.startsWith('/api/admin/')) return send(200, await admin.handle('POST', url, body));
+      }
       if (url.pathname === '/api/enrichir') return send(200, await enrich(body));
       if (url.pathname === '/api/image-video') return send(200, await createImage(body));
       if (url.pathname === '/api/generer') return send(200, await generate(body));
@@ -1630,32 +1745,44 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/api/image') return send(200, newImage(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, media: editor.list(), mediaUsage: editor.usage(), transcripts: subtitling.list(), sttPrice: subtitling.price, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: comptes.paying() ? 0 : spentToday(), account: comptes.current() && comptes.summary(), announce: comptes.enabled ? admin.settings.annonce : '', closed: comptes.paying() ? admin.settings.fermees : [], rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(shown), scripts: scripts.list.filter(shown), voices: voices.filter(shown), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(shown), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(shown), montageReady: HAS_FFMPEG, media: editor.list().filter(shown), mediaUsage: editor.usage(), transcripts: subtitling.list(), sttPrice: subtitling.price, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(shown).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
-    if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
+    if (comptes.enabled && url.pathname === '/api/compte') return send(200, await comptes.account());
+    if (comptes.enabled && url.pathname.startsWith('/api/admin/')) return send(200, await admin.handle('GET', url));
+    if (comptes.enabled && ['/admin', '/admin.js'].includes(url.pathname)) {
+      if (!comptes.current()?.admin) { res.writeHead(303, { Location: '/' }); return res.end(); }
+      const script = url.pathname === '/admin.js';
+      return send(200, fs.readFileSync(path.join(__dirname, 'public', script ? 'admin.js' : 'admin.html')), script ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8');
+    }
+    if (url.pathname.startsWith('/api/sequence/')) {
+      const id = url.pathname.split('/').pop();
+      if (!jobs.some(j => j.id === id && comptes.mine(j))) throw fail('Séquence inconnue.', 404);
+      return send(200, await refresh(id));
+    }
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
       const file = path.join(VIDEOS, path.basename(url.pathname));
-      if (fs.existsSync(file)) return sendVideo(req, res, file);
+      if (owns(jobs, named(path.basename(file))) && fs.existsSync(file)) return sendVideo(req, res, file);
     }
     const audio = url.pathname.match(/^\/voix\/(voix-[a-z0-9]+\.mp3)$/);
     if (audio) {
       const file = path.join(voiceStore.folder, audio[1]);
-      if (fs.existsSync(file)) return sendVideo(req, res, file, 'audio/mpeg');
+      if (owns(voices, named(audio[1])) && fs.existsSync(file)) return sendVideo(req, res, file, 'audio/mpeg');
     }
     const poster = url.pathname.match(/^\/(videos|montages)\/((?:sequence|film)-[a-z0-9]+\.jpg)$/);
     if (poster) {
       const file = path.join(poster[1] === 'videos' ? VIDEOS : filmStore.folder, poster[2]);
-      if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
+      if (owns(poster[1] === 'videos' ? jobs : films, named(poster[2])) && fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
     }
     const imported = url.pathname.match(/^\/importes\/(media-[a-z0-9]+\.(mp4|m4a|jpg|png))$/);
     if (imported) {
       const file = path.join(editor.folder, imported[1]), type = { mp4: 'video/mp4', m4a: 'audio/mp4', jpg: 'image/jpeg', png: 'image/png' }[imported[2]];
-      if (fs.existsSync(file)) return /^(mp4|m4a)$/.test(imported[2]) ? sendVideo(req, res, file, type) : send(200, fs.readFileSync(file), type);
+      if (owns(editor.all(), named(imported[1])) && fs.existsSync(file)) return /^(mp4|m4a)$/.test(imported[2]) ? sendVideo(req, res, file, type) : send(200, fs.readFileSync(file), type);
     }
     const media = url.pathname.match(/^\/(musique\/chanson-[a-z0-9]+\.(mp3|wav)|montages\/film-[a-z0-9]+\.mp4)$/);
     if (media) {
       const file = path.join(DATA, media[1]);
-      if (fs.existsSync(file)) return sendVideo(req, res, file, { mp3: 'audio/mpeg', wav: 'audio/wav' }[media[2]] || 'video/mp4');
+      const [dir, name] = media[1].split('/');
+      if (owns(dir === 'musique' ? songs : films, named(name)) && fs.existsSync(file)) return sendVideo(req, res, file, { mp3: 'audio/mpeg', wav: 'audio/wav' }[media[2]] || 'video/mp4');
     }
     const asset = url.pathname.match(/^\/img\/([a-z0-9]+)\.jpg$/);
     if (asset) {
@@ -1665,7 +1792,7 @@ http.createServer(async (req, res) => {
     const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|naturel|fidele|studio|couleurs|edition|modification|restauration|hd|detourage)\.(jpg|png|webp)$/);
     if (photo) {
       const file = path.join(PHOTOS, photo[1], `${photo[2]}.${photo[3]}`);
-      if (fs.existsSync(file)) return send(200, fs.readFileSync(file), `image/${photo[3] === 'jpg' ? 'jpeg' : photo[3]}`);
+      if (owns(photos, p => p.id === photo[1]) && fs.existsSync(file)) return send(200, fs.readFileSync(file), `image/${photo[3] === 'jpg' ? 'jpeg' : photo[3]}`);
     }
     if (url.pathname === '/manifest.webmanifest') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'manifest.webmanifest')), 'application/manifest+json');
     const icon = url.pathname.match(/^\/img\/(icon-(?:180|192|512))\.png$/);
@@ -1674,13 +1801,13 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/soustitres.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'soustitres.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/studio.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'studio.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/scenario.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'scenario.js')), 'text/javascript; charset=utf-8');
+    if (url.pathname === '/compte.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'compte.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/enhance.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'enhance.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/logo.jpg') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'logo.jpg')), 'image/jpeg');
     if (Object.hasOwn(LEGAL, url.pathname)) return send(200, fs.readFileSync(path.join(__dirname, 'public', 'legal', LEGAL[url.pathname] + '.html')), 'text/html; charset=utf-8');
     if (url.pathname === '/') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'index.html')), 'text/html; charset=utf-8');
     send(404, { error: 'Introuvable.' });
-  } catch (e) { send(e.status || 500, { error: e.message }); }
-}).listen(PORT, PASSWORD ? '0.0.0.0' : '127.0.0.1', () => console.log(`FideliA Studio AI : http://localhost:${PORT} ${KEY ? '' : '(mode simulation)'}`));
+}
 
 // vidéos faites avant cette version : converties une par une au démarrage
 (async () => {

@@ -16,7 +16,7 @@
   const estimate = () => {
     if (!state) return;
     const n = Number($('scenes').value), total = n * (10 * state.rates[$('sResolution').value] + state.imageFee);
-    $('sEstimate').textContent = `Estimation : images ${(n * state.imagePrice).toFixed(2)} $ au maximum, vidéos ${total.toFixed(2)} $ · plafond du jour ${state.cap} $ (dépensé : ${state.spent.toFixed(2)} $).`;
+    $('sEstimate').textContent = `Estimation : images ${prix((n * state.imagePrice), 2)} au maximum, vidéos ${prix(total, 2)}` + (client() ? ` · solde : ${creditCount(state.account.credits)}.` : ` · plafond du jour ${state.cap} $ (dépensé : ${prix(state.spent, 2)}).`);
   };
   // images choisies avant la génération : une case par séquence de 10 secondes
   const picked = new Array(30).fill(null);
@@ -189,9 +189,9 @@
           const done = writePrompts(id, () => {}); showScript(id);
           try { await done; showScript(id); } catch (e) { alert(e.message); } }, 'gold'),
         button('1. Créer toutes les images manquantes', () => batch(id, missingImages,
-          `Créer ${missingImages.length} image(s) pour environ ${(missingImages.length * state.imagePrice).toFixed(2)} $ au maximum ?`, 'Image', i => makeImage(id, i)), 'gold'),
+          `Créer ${missingImages.length} image(s) pour environ ${prix((missingImages.length * state.imagePrice), 2)} au maximum ?`, 'Image', i => makeImage(id, i)), 'gold'),
         button('2. Générer toutes les vidéos', () => batch(id, missingVideos.filter(i => s.scenes[i].prompt),
-          `Générer ${missingVideos.length} vidéo(s) pour environ ${(missingVideos.length * videoCost({ resolution: s.resolution || '720p' })).toFixed(2)} $ ?` + (missingImages.length ? ` ${missingImages.length} séquence(s) n’ont pas d’image.` : ''), 'Vidéo', (i, say) => makeVideoAndWait(id, i, say)), 'gold'),
+          `Générer ${missingVideos.length} vidéo(s) pour environ ${prix((missingVideos.length * videoCost({ resolution: s.resolution || '720p' })), 2)} ?` + (missingImages.length ? ` ${missingImages.length} séquence(s) n’ont pas d’image.` : ''), 'Vidéo', (i, say) => makeVideoAndWait(id, i, say)), 'gold'),
         button('3. Assembler le film', () => {
           if (!ready.length) return alert('Aucune vidéo prête pour le moment.');
           timeline = ready.map((j, i) => ({ kind: 'video', id: j.id, label: `Séquence ${i + 1}`, thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '' }) : el('span', { className: 'thumb', textContent: '▶' }) }));
@@ -208,8 +208,8 @@
           el('b', { textContent: `${i + 1}. ${x.title} (${i * 10}–${i * 10 + 10} s)` }), el('div', { textContent: x.narration }), prompt,
           x.image && el('img', { src: x.image, alt: `Image de la séquence ${i + 1}`, loading: 'lazy' }),
           el('div', { className: 'row' }, button('🖼️ Ma galerie', () => pickImage(id, i)),
-            x.prompt && one(x.image ? '✨ Refaire l’image' : '✨ Créer l’image', async () => { if (confirm(`Créer l’image pour environ ${state.imagePrice.toFixed(2)} $ au maximum ?`)) await makeImage(id, i); }),
-            x.prompt && one(job ? 'Refaire la vidéo' : 'Générer la vidéo', async () => { if (confirm(`Générer la vidéo pour environ ${videoCost({ resolution: s.resolution || '720p' }).toFixed(2)} $ ?`)) await makeVideo(id, i); })),
+            x.prompt && one(x.image ? '✨ Refaire l’image' : '✨ Créer l’image', async () => { if (confirm(`Créer l’image pour environ ${prix(state.imagePrice, 2)} au maximum ?`)) await makeImage(id, i); }),
+            x.prompt && one(job ? 'Refaire la vidéo' : 'Générer la vidéo', async () => { if (confirm(`Générer la vidéo pour environ ${prix(videoCost({ resolution: s.resolution || '720p' }), 2)} ?`)) await makeVideo(id, i); })),
           job && el('small', { textContent: `Vidéo : ${job.status}` }),
           job && job.file && el('video', { src: `/videos/${job.file}`, controls: true, playsInline: true, preload: 'none', poster: job.poster ? `/videos/${job.poster}` : '' }));
       }),
@@ -220,7 +220,7 @@
   $('write').onclick = () => run($('write'), 'scriptMsg', async () => {
     const n = Number($('scenes').value), chosen = picked.slice(0, n), auto = $('sAuto').checked;
     const toCreate = auto ? chosen.filter(p => !p).length : 0;
-    if (toCreate && !confirm(`Après les prompts, créer ${toCreate} image(s) pour environ ${(toCreate * state.imagePrice).toFixed(2)} $ au maximum ?`)) return '';
+    if (toCreate && !confirm(`Après les prompts, créer ${toCreate} image(s) pour environ ${prix((toCreate * state.imagePrice), 2)} au maximum ?`)) return '';
     const say = t => { $('scriptMsg').textContent = t; };
     say('Écriture du plan…');
     const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: n, aspect: $('sAspect').value, look: lookFor($('type').value) });

@@ -115,7 +115,7 @@ function openLab(source, { settings = {}, mode = 'auto', faithful: start = true 
   const send = async (useAI, smart) => {
     const options = smart ? [] : boxes.map(x => x.firstChild).filter(i => i.checked).map(i => i.value);
     const price = state.photoSimulation ? 0 : quality.value === '4k' ? state.photoPrice : state.photoPrice2k;
-    if (useAI && !confirm(`L’IA créative redessine l’image : des détails, des textes ou des traits du visage peuvent changer. Continuer ${price ? `pour environ ${price.toFixed(2)} $ au maximum` : 'sans frais (simulation)'} ?`)) return;
+    if (useAI && !confirm(`L’IA créative redessine l’image : des détails, des textes ou des traits du visage peuvent changer. Continuer ${price ? `pour environ ${prix(price, 2)} au maximum` : 'sans frais (simulation)'} ?`)) return;
     msg.textContent = 'Envoi en cours…';
     try {
       const out = develop(base(), s, useAI ? 2560 : 3840);
@@ -144,7 +144,7 @@ function openLab(source, { settings = {}, mode = 'auto', faithful: start = true 
     } catch (e) { answer.textContent = e.message; transform.disabled = false; }
   }, 'gold');
   const size = el('label', { className: 'slide' }, el('span', { textContent: 'Sortie' }), output), price = el('p', { className: 'msg' });
-  const showCost = () => { price.textContent = cost() ? `Coût : ${cost().toFixed(2)} $ au maximum par photo` : ''; };
+  const showCost = () => { price.textContent = cost() ? `Coût : ${prix(cost(), 2)} au maximum par photo` : ''; };
   output.onchange = showCost; showCost();
   const change = el('details', { className: 'change', open: true }, el('summary', { textContent: '✍️ Modifier : vêtements, décor, posture' }),
     ...Object.entries(EDIT_HINTS).map(([key, [label]]) => el('label', { className: 'field' }, el('span', { textContent: label }), ask[key])),
@@ -387,7 +387,7 @@ const TOOLS = [
 ];
 const DECORS = { 'Studio gris': 'fond de studio photo gris clair uni, éclairage professionnel doux', 'Bureau': 'bureau moderne et lumineux, arrière-plan légèrement flou', 'Bibliothèque': 'bibliothèque élégante aux boiseries chaudes, arrière-plan légèrement flou',
   'Terrasse': 'terrasse au coucher du soleil, lumière dorée, arrière-plan légèrement flou', 'Conférence': 'salle de conférence sobre et professionnelle, arrière-plan légèrement flou' };
-const money = v => v ? `Coût : ${v.toFixed(2)} $ au maximum` : '';
+const money = v => v ? `Coût : ${prix(v, 2)} au maximum` : '';
 
 function compare(before, after) { // avant / après : le curseur découvre le résultat
   const top = el('img', { src: `${after}?v=${Date.now()}`, alt: 'Après' });

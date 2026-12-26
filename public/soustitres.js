@@ -204,7 +204,7 @@ function renderSubtitles() {
     if (record.status === 'prêt' && `${record.video.kind}:${record.video.id}` === subs.key) { setCues(groupWords(record.words)); $('subMsg').textContent = 'Sous-titres prêts : relisez-les, puis choisissez le style.'; }
     else if (record.status !== 'prêt') $('subMsg').textContent = record.error || 'La transcription n’a pas abouti.';
   }
-  $('subAuto').textContent = state.sttPrice ? `✨ Automatique (${state.sttPrice.toFixed(3)} $/min)` : '✨ Automatique';
+  $('subAuto').textContent = state.sttPrice ? `✨ Automatique (${prix(state.sttPrice, 3)}/min)` : '✨ Automatique';
 }
 
 // ---------- les trois façons d'obtenir les lignes ----------

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tableau de bord · FideliA Studio AI</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d1019;color:#f2f3f7;font:15px system-ui,sans-serif;line-height:1.45}
+[hidden]{display:none!important}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #2a3146}
+header h1{font-size:19px;margin:0}
+a{color:#f6c760}
+header a{min-height:44px;display:flex;align-items:center}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;position:sticky;top:0;background:#0d1019;z-index:2;border-bottom:1px solid #2a3146;scrollbar-width:none}
+nav button{flex:none}
+nav button[aria-current=page]{background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);color:#17130a;border-color:#fff0b8}
+main{max-width:900px;margin:0 auto;padding:14px 12px 40px;display:flex;flex-direction:column;gap:14px}
+section{background:#141926;border:1px solid #2a3146;border-radius:14px;padding:14px}
+h2{font-size:16px;margin:0 0 10px}
+button,input,select,textarea{font:inherit;color:inherit;border-radius:10px;border:1px solid #3a4256;background:#0b0d14;min-height:44px;padding:0 12px}
+button{cursor:pointer;background:#232b40;font-weight:600}
+button:disabled{opacity:.5}
+button.gold{background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);color:#17130a;border-color:#fff0b8;font-weight:800}
+button.danger{color:#ff9d9d}
+textarea{padding:10px 12px;min-height:130px;resize:vertical}
+input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:#f6c760}
+label.field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:#aab1c3}
+label.field>*{color:#f2f3f7;font-size:15px}
+label.tick{display:flex;gap:10px;align-items:center;min-height:40px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.grow{flex:1;min-width:140px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.tile{background:#0b0d14;border:1px solid #2a3146;border-radius:12px;padding:10px 12px}
+.tile b{display:block;font-size:24px;color:#f6c760;overflow-wrap:anywhere}
+.tile span,.muted{color:#aab1c3;font-size:13px}
+.line{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #262d40}
+.line span{min-width:0;overflow-wrap:anywhere}
+.account{border-bottom:1px solid #262d40;padding:4px 0}
+.account>button{width:100%;text-align:left;background:none;border:0;padding:8px 0;font-weight:400;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.account>button span{min-width:0;overflow-wrap:anywhere}
+.detail{padding:6px 0 14px;display:flex;flex-direction:column;gap:12px}
+.badge{display:inline-block;border:1px solid #3a4256;border-radius:20px;padding:0 8px;font-size:12px;margin-left:6px}
+#msg{position:fixed;left:12px;right:12px;bottom:12px;max-width:600px;margin:0 auto;padding:12px 14px;border-radius:12px;background:#232b40;border:1px solid #c8922f;z-index:3}
+</style>
+</head>
+<body>
+<header><h1>Tableau de bord</h1><a href="/">Retour au studio</a></header>
+<nav id="tabs" aria-label="Rubriques"></nav>
+<main id="view"></main>
+<div id="msg" role="status" hidden></div>
+<script src="/admin.js"></script>
+</body>
+</html>

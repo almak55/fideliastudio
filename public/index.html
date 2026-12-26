@@ -15,14 +15,23 @@ h1{font-size:24px;margin:8px 0 16px}h2{font-size:20px;margin:18px 0 12px}
 .danger{color:#ffa3a3}
 input:not([type=file]),select,textarea{min-height:44px;background:#0b0d14;border:1px solid #3a4256;border-radius:8px;padding:10px}
 textarea{width:100%;resize:vertical}
-aside{width:245px;flex:none;background:#0b0e16;padding:0 10px 20px}
+aside{width:258px;flex:none;background:linear-gradient(180deg,#0d1120,#090b12);border-right:1px solid #1e2436;padding:0 10px 20px}
 aside img{display:block;width:100%;background:#000}
-nav button{display:flex;align-items:center;gap:14px;width:100%;margin:2px 0;border:0;background:none;text-align:left}
-nav button:hover{background:#1a1f2e}
-nav button.on{font-weight:700;background:linear-gradient(90deg,#8a6420,#5a3f14);box-shadow:inset 0 1px 0 rgba(255,233,163,.35)}
-nav hr{border:0;border-top:1px solid #2a3040}
-nav svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-nav small{margin-left:auto;color:#f6d071;font-size:11px}
+nav p.group{margin:18px 8px 6px;font-size:12.5px;font-weight:700;color:#c9a25a;display:flex;align-items:center;gap:10px}
+nav p.group::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(201,162,90,.45),transparent)}
+nav button,nav a.entry{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;margin:4px 0;padding:6px 8px;border:1px solid transparent;border-radius:14px;background:none;color:#e9ebf2;font:inherit;font-weight:500;text-align:left;text-decoration:none;cursor:pointer;transition:background .15s,border-color .15s}
+nav button:hover,nav a.entry:hover{background:#151a28;border-color:#262d42}
+nav .nic{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;color:#fff;background:linear-gradient(145deg,color-mix(in srgb,var(--c) 92%,#fff),color-mix(in srgb,var(--c) 55%,#000));box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 3px 8px rgba(0,0,0,.45)}
+nav button.on{font-weight:800;color:#ffe9a8;background:linear-gradient(100deg,rgba(246,199,96,.22),rgba(246,199,96,.05));border-color:#c8922f}
+nav button.on .nic{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 0 2px #f6c760,0 0 14px color-mix(in srgb,var(--c) 70%,transparent)}
+nav button.new{margin-top:8px;font-weight:800;color:#17130a;border-color:#fff0b8;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465);box-shadow:0 6px 16px rgba(217,155,53,.28)}
+nav button.new:hover{filter:brightness(1.06)}
+nav button.new .nic{background:#17130a;color:#ffe9a8}
+nav button.new.on{color:#17130a}
+nav svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+nav small{margin-left:auto;font-size:11px;font-weight:700;color:#f6d071;border:1px solid #6d5526;border-radius:20px;padding:2px 8px}
+aside .logout{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:48px;margin-top:16px;border-radius:14px;background:#121726;border:1px solid #333c56;color:#c9cedb;font-weight:600}
+aside .logout svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 main{flex:1;min-width:0;padding:0 20px 30px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
 #menu{display:none;align-items:center;gap:8px}
@@ -190,7 +199,7 @@ dialog.full>*{flex:none}
 <aside>
   <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
   <nav id="nav"></nav>
-  <form method="post" action="/deconnexion"><button style="width:100%;margin-top:10px">Se déconnecter</button></form>
+  <form method="post" action="/deconnexion"><button class="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>Se déconnecter</button></form>
   <p style="font-size:12px;text-align:center"><a href="/mentions-legales" style="color:#c9cedb">Mentions légales</a> · <a href="/cgu" style="color:#c9cedb">CGU</a> · <a href="/cgv" style="color:#c9cedb">CGV</a> · <a href="/confidentialite" style="color:#c9cedb">Confidentialité</a></p>
 </aside>
 <main>
@@ -199,6 +208,7 @@ dialog.full>*{flex:none}
     <input id="search" type="search" placeholder="Rechercher un projet, un média..." aria-label="Rechercher">
     <div id="budget"></div>
   </header>
+  <p id="announce" hidden style="border:1px solid #c8922f;border-radius:12px;padding:10px 14px;background:#1c1a12;color:#ffe9a8;margin:0 0 12px"></p>
 
   <section data-view="accueil">
     <div class="hero">
@@ -563,13 +573,17 @@ dialog.full>*{flex:none}
     <h2>Mes vidéos sous-titrées</h2><div class="grid wide" id="subtitled"></div>
   </section>
 
-  <section data-view="abonnement" hidden><h1>Abonnement</h1><p class="panel">Bientôt disponible.</p></section>
+  <section data-view="abonnement" hidden><h1>Mon compte</h1><div id="account"><p class="panel">Les comptes ne sont pas encore activés.</p></div></section>
 </main>
 <dialog id="detail"></dialog>
 <dialog id="cam" class="full"></dialog>
 <dialog id="lab" class="full"></dialog>
 <script>
 const $ = id => document.getElementById(id);
+// un client voit les prix en crédits (100 crédits = 1 $), l'administrateur en dollars
+const client = () => !!state?.account && !state.account.admin;
+const creditCount = n => `${n} crédit${n > 1 ? 's' : ''}`;
+const prix = (v, digits = 2) => client() ? creditCount(Math.max(v > 0 ? 1 : 0, Math.ceil(v * 100 - 1e-6))) : `${v.toFixed(digits)} $`;
 let state, view = 'accueil', image = null, busy = false;
 const pages = {};
 async function api(url, body) {
@@ -589,23 +603,35 @@ const button = (text, onclick, className = '') => el('button', { type: 'button',
 const link = (href, name) => el('a', { href, download: name, textContent: 'Télécharger' });
 const short = (t, n = 60) => t.length > n ? t.slice(0, n) + '…' : t;
 
-const MENU = [['accueil', 'Accueil', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['nouveau', 'Nouveau projet', 'M12 5v14M5 12h14'], null,
-  ['projets', 'Mes projets', 'M3 6h6l2 3h10v11H3z'], ['modeles', 'Modèles & Styles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
-  ['scenario', 'Scénario IA', 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4'], ['video', 'Générateur vidéo IA', 'M3 5h18v14H3zM10 9l5 3-5 3z'],
-  ['photo', 'Studio Photo', 'M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
-  ['voix', 'Voix & Narration', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3'],
-  ['musique', 'Musique & Sons', 'M9 18V5l11-2v13M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM20 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z'],
-  ['clip', 'Clip musical', 'M3 8h18v12H3zM3 8l2-4 4 4M11 4l4 4M17 4l4 4M10 11l5 3-5 3z'],
-  ['montage', 'Montage intelligent', 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6'],
-  ['soustitres', 'Sous-titrage', 'M3 5h18v14H3zM6 14h5M13 14h5M6 11h2M10 11h8'],
-  ['bibli', 'Bibliothèque média', 'M3 5h18v14H3zM3 17l6-6 5 5 3-3 4 4'], ['exports', 'Exports', 'M12 4v11M7 11l5 5 5-5M4 20h16'], null,
-  ['abonnement', 'Abonnement', 'M6 4h12l4 6-10 11L2 10zM2 10h20', 1]];
+// une chaîne ouvre une rubrique ; une ligne : écran, nom, tracé de l'icône, couleur
+const MENU = [
+  ['accueil', 'Accueil', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', '#3d6fe0'],
+  ['nouveau', 'Nouveau projet', 'M12 5v14M5 12h14', '#c8922f'],
+  'Mon espace',
+  ['projets', 'Mes projets', 'M3 6h6l2 3h10v11H3z', '#5b6ee8'],
+  ['modeles', 'Modèles & Styles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', '#8b5cf6'],
+  'Créer',
+  ['scenario', 'Scénario IA', 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4', '#d98a1f'],
+  ['video', 'Générateur vidéo IA', 'M3 5h18v14H3zM10 9l5 3-5 3z', '#e0403f'],
+  ['photo', 'Studio Photo', 'M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', '#0f9b8e'],
+  ['voix', 'Voix & Narration', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', '#d9467f'],
+  ['musique', 'Musique & Sons', 'M9 18V5l11-2v13M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM20 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z', '#9b46d9'],
+  ['clip', 'Clip musical', 'M3 8h18v12H3zM3 8l2-4 4 4M11 4l4 4M17 4l4 4M10 11l5 3-5 3z', '#e05a2b'],
+  'Monter',
+  ['montage', 'Montage intelligent', 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6', '#1f8fd1'],
+  ['soustitres', 'Sous-titrage', 'M3 5h18v14H3zM6 14h5M13 14h5M6 11h2M10 11h8', '#2f9e55'],
+  'Mes fichiers',
+  ['bibli', 'Bibliothèque média', 'M3 5h18v14H3zM3 17l6-6 5 5 3-3 4 4', '#4f7a9b'],
+  ['exports', 'Exports', 'M12 4v11M7 11l5 5 5-5M4 20h16', '#6b7a3a'],
+  'Compte',
+  ['abonnement', 'Abonnement', 'M6 4h12l4 6-10 11L2 10zM2 10h20', '#c8922f', 'Bientôt'],
+];
+const menuContent = (label, path, color, soon) => `<span class="nic" style="--c:${color}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></span><span>${label}</span>${soon ? `<small>${soon}</small>` : ''}`; // contenu fixe du menu
 for (const m of MENU) {
-  if (!m) { $('nav').append(el('hr')); continue; }
-  const b = el('button', { type: 'button', onclick: () => go(m[0]) });
+  if (typeof m === 'string') { $('nav').append(el('p', { className: 'group', textContent: m })); continue; }
+  const b = el('button', { type: 'button', className: m[0] === 'nouveau' ? 'new' : '', onclick: () => go(m[0]) });
   b.dataset.nav = m[0];
-  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${m[2]}"/></svg><span></span>${m[3] ? '<small>Bientôt</small>' : ''}`; // contenu fixe du menu
-  b.querySelector('span').textContent = m[1];
+  b.innerHTML = menuContent(m[1], m[2], m[3], m[4]);
   $('nav').append(b);
 }
 
@@ -663,7 +689,7 @@ async function remove(url, id, what) {
 
 // chaque média : titre, sous-titre, vignette et fiche détaillée
 const videoItem = j => ({
-  del: '/api/sequence/supprimer', id: j.id, title: short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, '')), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${j.cost.toFixed(2)} $`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
+  del: '/api/sequence/supprimer', id: j.id, title: short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, '')), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${prix(j.cost, 2)}`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
   thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: j.file ? '▶ Vidéo' : j.status }),
   show() { open('Séquence vidéo', j.file && el('video', { src: `/videos/${j.file}`, controls: true, playsInline: true }), el('p', { textContent: j.prompt }), j.error && el('p', { className: 'msg', textContent: j.error }),
     el('div', { className: 'row' }, j.file && link(`/videos/${j.file}`, j.file),
@@ -677,7 +703,7 @@ const photoItem = p => {
   const url = f => `/photos/${p.id}/${f}`, result = p.original && files.find(f => /^(modification|restauration|hd|naturel|fidele|edition)\./.test(f));
   const ordered = p.original ? [...files.slice(1), files[0]] : files;
   return {
-    del: '/api/photo/supprimer', id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: 'photo ' + p.day, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
+    del: '/api/photo/supprimer', id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${prix(p.cost, 2)}`, search: 'photo ' + p.day, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
     thumb: () => best ? el('img', { src: `/photos/${p.id}/${best}?v=${p.cost}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: p.status === 'en cours' ? 'Création…' : 'Image' }),
     show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }),
       result && compare(url(files[0]), url(result)),
@@ -688,19 +714,19 @@ const photoItem = p => {
   };
 };
 const voiceItem = v => ({
-  del: '/api/voix/supprimer', id: v.id, title: short(v.text), text: `Voix ${v.voice} · ${v.cost.toFixed(3)} $`, search: v.text, file: v.file && `/voix/${v.file}`, name: v.file,
+  del: '/api/voix/supprimer', id: v.id, title: short(v.text), text: `Voix ${v.voice} · ${prix(v.cost, 3)}`, search: v.text, file: v.file && `/voix/${v.file}`, name: v.file,
   thumb: () => el('span', { className: 'thumb', textContent: 'Narration' }),
   show() { open('Narration', v.file && el('audio', { src: `/voix/${v.file}`, controls: true }), el('p', { textContent: v.text }),
     el('div', { className: 'row' }, v.file && link(`/voix/${v.file}`, v.file), button('Supprimer', () => remove('/api/voix/supprimer', v.id, 'cette narration'), 'danger'))); },
 });
 const songItem = m => ({
-  del: '/api/musique/supprimer', id: m.id, title: m.title, text: `${m.status} · ${m.cost.toFixed(2)} $`, search: m.title + ' ' + m.prompt, file: m.file && `/musique/${m.file}`, name: m.file,
+  del: '/api/musique/supprimer', id: m.id, title: m.title, text: `${m.status} · ${prix(m.cost, 2)}`, search: m.title + ' ' + m.prompt, file: m.file && `/musique/${m.file}`, name: m.file,
   thumb: () => el('span', { className: 'thumb', textContent: m.status === 'prête' ? 'Musique' : m.status }),
   show() { open(m.title, m.file && el('audio', { src: `/musique/${m.file}`, controls: true }), m.error && el('p', { className: 'msg', textContent: m.error }),
     el('p', { textContent: m.prompt, style: 'white-space:pre-wrap' }), el('div', { className: 'row' }, m.file && link(`/musique/${m.file}`, m.file), button('Supprimer', () => remove('/api/musique/supprimer', m.id, 'cette musique'), 'danger'))); },
 });
 const filmItem = f => ({
-  del: '/api/montage/supprimer', id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo${f.cost ? ` · ${f.cost.toFixed(2)} $` : ''}` : f.progress || f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
+  del: '/api/montage/supprimer', id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo${f.cost ? ` · ${prix(f.cost, 2)}` : ''}` : f.progress || f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
   thumb: () => f.poster ? el('img', { src: `/montages/${f.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: f.file ? '▶ Film' : f.status }),
   show() { open(f.title, f.file && el('video', { src: `/montages/${f.file}`, controls: true, playsInline: true }), f.note && el('p', { className: 'msg', textContent: f.note }), f.error && el('p', { className: 'msg', textContent: f.error }),
     el('div', { className: 'row' }, f.file && link(`/montages/${f.file}`, f.file), button('Supprimer', () => remove('/api/montage/supprimer', f.id, 'ce film'), 'danger'))); },
@@ -799,12 +825,21 @@ const cloned = () => $('voice').value.startsWith('el:');
 const voicePrice = () => $('voiceText').value.trim().length * ((cloned() ? state?.cloneRate : state?.voiceRate) || 0);
 function render() {
   if (!state) return;
-  $('budget').textContent = `Budget du jour : ${state.spent.toFixed(2)} $ / ${state.cap} $` + (state.simulation ? ' · simulation' : '');
-  $('price').textContent = `Coût estimé : ${price().toFixed(2)} $`;
+  $('budget').textContent = (client() ? `Solde : ${creditCount(state.account.credits)}` : `Budget du jour : ${prix(state.spent, 2)} / ${state.cap} $`) + (state.simulation ? ' · simulation' : '');
+  $('announce').textContent = state.announce || ''; $('announce').hidden = !state.announce;
+  // fonctions fermées depuis le tableau de bord : retirées du menu des clients
+  const hidden = { video: ['video', 'scenario'], photo: ['photo'], voix: ['voix'], musique: ['musique'], clip: ['clip'], montage: ['montage'], soustitres: ['soustitres'] };
+  for (const [feature, names] of Object.entries(hidden)) for (const name of names) { const b = document.querySelector(`[data-nav="${name}"]`); if (b) b.hidden = !!state.closed?.includes(feature); }
+  if (state.account?.admin && !$('dashboard')) $('nav').append(el('a', { id: 'dashboard', className: 'entry', href: '/admin', innerHTML: menuContent('Tableau de bord', 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z', '#b0892f') }));
+  // avec les comptes, le menu « Abonnement » devient « Mon compte »
+  if (state.account) { const b = document.querySelector('[data-nav="abonnement"]'); b.querySelector('span:not(.nic)').textContent = 'Mon compte'; b.querySelector('small')?.remove(); }
+  for (const o of document.querySelectorAll('#quality [value="studio"]')) o.hidden = o.disabled = client();
+  if (view === 'abonnement' && state.account) window.renderAccount?.();
+  $('price').textContent = `Coût estimé : ${prix(price(), 2)}`;
   for (const o of $('aspect').options) if (['4:5', '5:4'].includes(o.value)) o.hidden = o.disabled = !state.montageReady;
-  $('voicePrice').textContent = `Coût estimé : ${voicePrice().toFixed(3)} $`;
+  $('voicePrice').textContent = `Coût estimé : ${prix(voicePrice(), 3)}`;
   const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem), songs = state.songs.map(songItem), films = state.films.map(filmItem);
-  $('musicPrice').textContent = `Coût : ${songPrice().toFixed(2)} $`;
+  $('musicPrice').textContent = `Coût : ${prix(songPrice(), 2)}`;
   if (view === 'musique') gallery('songs', songs);
   if (view === 'montage') { window.renderMontage?.(); gallery('films', films.filter((_, i) => !['clip', 'soustitres'].includes(state.films[i].kind))); }
   if (view === 'soustitres') { window.renderSubtitles?.(); gallery('subtitled', films.filter((_, i) => state.films[i].kind === 'soustitres')); }
@@ -827,13 +862,13 @@ $('enrich').onclick = () => run($('enrich'), 'promptMsg', async () => {
   $('prompt').value = d.prompt; return d.note;
 });
 $('go').onclick = () => run($('go'), 'msg', async () => {
-  if (!confirm(`Générer cette séquence pour environ ${price().toFixed(2)} $ ?`)) return '';
+  if (!confirm(`Générer cette séquence pour environ ${prix(price(), 2)} ?`)) return '';
   await api('/api/generer', { prompt: $('prompt').value || $('request').value, duration: $('duration').value,
     resolution: $('resolution').value, aspect: $('aspect').value, look: $('look').value, image });
   await load(); return 'Demande envoyée. La vidéo apparaîtra dans « Mes projets ».';
 });
 $('speak').onclick = () => run($('speak'), 'voiceMsg', async () => {
-  if (!confirm(`Créer cette narration pour environ ${voicePrice().toFixed(3)} $ ?`)) return '';
+  if (!confirm(`Créer cette narration pour environ ${prix(voicePrice(), 3)} ?`)) return '';
   await api('/api/voix', { text: $('voiceText').value, voice: $('voice').value, speed: $('vSpeed').value,
     pitch: $('vPitch').value, tone: $('vTone').value, language: $('vLanguage').value });
   await load(); return 'Narration prête.';
@@ -890,7 +925,7 @@ async function loadClones() {
       if (!confirm(`Supprimer définitivement la voix « ${v.name} » ?`)) return;
       try { await api('/api/voix/clone/supprimer', { id: v.id }); await loadClones(); } catch (e) { $('cloneMsg').textContent = e.message; }
     }, 'danger'))));
-  if (!data.ready) $('cloneMsg').textContent = 'Clonage non configuré : ajoutez la clé sur le serveur.';
+  if (!data.ready) $('cloneMsg').textContent = data.reserved ? 'La voix clonée n’est pas encore ouverte aux comptes clients.' : 'Clonage non configuré : ajoutez la clé sur le serveur.';
   voiceChoice();
 }
 // hauteur, ton et langue ne concernent que les voix de série
@@ -1108,7 +1143,7 @@ songChoice();
 paintLanguages();
 $('writeLyrics').onclick = () => run($('writeLyrics'), 'musicMsg', async () => { const made = textSettings(); $('lyrics').value = (await api('/api/paroles', songFields())).lyrics; writtenFor = made; textHint(); });
 $('compose').onclick = () => run($('compose'), 'musicMsg', async () => {
-  if (!confirm(`${staleText() ? 'Attention : le texte a été écrit avec d’autres réglages.\n' : ''}Créer la chanson pour environ ${songPrice().toFixed(2)} $ ?`)) return '';
+  if (!confirm(`${staleText() ? 'Attention : le texte a été écrit avec d’autres réglages.\n' : ''}Créer la chanson pour environ ${prix(songPrice(), 2)} ?`)) return '';
   const written = !$('lyrics').value.trim(), settings = textSettings();
   const made = await api('/api/musique', songFields()); if (made.lyrics) $('lyrics').value = made.lyrics;
   if (written) { writtenFor = settings; textHint(); }
@@ -1153,7 +1188,7 @@ $('fromApp').onclick = () => {
 $('makeImage').onclick = () => run($('makeImage'), 'msg', async () => {
   const prompt = $('prompt').value || $('request').value;
   if (!prompt.trim()) return 'Décrivez la scène, puis générez le prompt.';
-  if (!confirm(`Créer l’image de départ pour environ ${state.imagePrice.toFixed(2)} $ au maximum ?`)) return '';
+  if (!confirm(`Créer l’image de départ pour environ ${prix(state.imagePrice, 2)} au maximum ?`)) return '';
   const job = await api('/api/image-video', { prompt, aspect: $('aspect').value, look: $('look').value });
   await useUrl(job.url); await load();
   return 'Image créée. Si elle vous convient, générez la vidéo ; sinon, créez-en une autre.';
@@ -1215,7 +1250,7 @@ function renderClip() {
       photoPicker(m.who === 'tous' ? 'Photo de groupe (facultatif)' : 'Autre photo pour cette séquence (facultatif)', m));
   }));
   const price = clipCost();
-  $('clipPrice').textContent = price ? `Coût estimé : ${price.toFixed(2)} $` : 'Coût : indiqué après les séquences';
+  $('clipPrice').textContent = price ? `Coût estimé : ${prix(price, 2)}` : 'Coût : indiqué après les séquences';
 }
 const readFile = file => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Fichier illisible.')); r.readAsDataURL(file); });
 function clipSource(src) { clipData.marks = []; $('clipAudio').src = src; if (!src) $('clipAudio').removeAttribute('src'); render(); }
@@ -1249,7 +1284,7 @@ $('makeClip').onclick = () => run($('makeClip'), 'clipMsg', async () => {
   const lacking = clipData.marks.find(m => !m.photo && m.who !== 'instrumental' && (m.who === 'tous' ? !clipData.singers.some(s => s.photo) : !clipData.singers.find(s => s.id === m.who)?.photo));
   if (lacking) return `Ajoutez la photo pour la séquence de ${at(lacking.at)}.`;
   if (!$('clipConsent').checked) return 'Cochez la case sur l’accord des personnes.';
-  if (!confirm(`Créer le clip ? Coût estimé : ${clipCost().toFixed(2)} $`)) return '';
+  if (!confirm(`Créer le clip ? Coût estimé : ${prix(clipCost(), 2)}`)) return '';
   $('clipAudio').pause();
   await api('/api/clip', { title: $('clipTitle').value, song: $('clipSong').value, audio: clipData.audio, singers: clipData.singers, marks: clipData.marks, aspect: $('clipAspect').value, consent: true });
   await load(); return 'Clip en cours : comptez plusieurs minutes. Il apparaîtra dans « Mes clips ».';
@@ -1283,4 +1318,4 @@ load().catch(e => { $('budget').textContent = e.message; });
 </script>
 <script src="/enhance.js"></script>
 <script src="/scenario.js"></script>
-<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script></body></html>
+<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script><script src="/compte.js"></script></body></html>

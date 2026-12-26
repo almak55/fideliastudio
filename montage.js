@@ -54,7 +54,12 @@ module.exports = function montage(ctx) {
   }));
 
   // ---------- import ----------
-  const used = () => media.reduce((s, m) => s + (m.deleted ? 0 : m.bytes || 0), 0);
+  const used = (keepOnly = () => true) => media.reduce((s, m) => s + (m.deleted || !keepOnly(m) ? 0 : m.bytes || 0), 0);
+  // un client a sa propre part de la place, pour qu'aucun ne remplisse le disque à lui seul
+  let clientQuota = null; // Mo, fixé depuis le tableau de bord
+  const setClientQuota = mo => { clientQuota = mo; };
+  const clientTotal = () => Math.min(MAX_TOTAL, (clientQuota ?? (Number(process.env.MEDIA_CLIENT_MAX_MB) || 100)) * 1e6);
+  const usage = () => ctx.paying() ? { used: used(ctx.mine), max: clientTotal() } : { used: used(), max: MAX_TOTAL };
   let queue = Promise.resolve(); // une seule tâche lourde à la fois (préparation d'un import ou montage)
   const later = task => { queue = queue.then(task).catch(e => console.error('Montage', e.message)); };
 
@@ -91,8 +96,9 @@ module.exports = function montage(ctx) {
     const kind = req.headers['x-media-type'];
     if (!['video', 'audio', 'image'].includes(kind)) throw fail('Type de fichier inconnu.');
     let name; try { name = clean(decodeURIComponent(req.headers['x-nom'] || ''), 80); } catch { name = ''; }
-    const full = () => fail(`Espace d’import plein (${MAX_TOTAL / 1e6} Mo) : supprimez d’anciens imports.`, 413);
-    if (used() >= MAX_TOTAL) throw full();
+    const mine = usage();
+    const full = () => fail(`Espace d’import plein (${mine.max / 1e6} Mo) : supprimez d’anciens imports.`, 413);
+    if (used() >= MAX_TOTAL || mine.used >= mine.max) throw full();
     if (Number(req.headers['content-length']) > MAX_UPLOAD) throw fail('Fichier trop gros (250 Mo au plus).', 413);
     const id = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
     const raw = path.join(os.tmpdir(), `fidelia-import-${id}`);
@@ -110,7 +116,7 @@ module.exports = function montage(ctx) {
       const format = demuxer(head);
       if (format === 'heic') throw fail('Photo HEIC non prise en charge : enregistrez-la en JPEG.');
       if (!format || (kind === 'image') !== format.endsWith('_pipe')) throw fail('Format de fichier non reconnu (MP4, MOV, WebM, MP3, M4A, AAC, WAV, OGG, JPEG, PNG).');
-      const item = { id, kind, name: name || `Import ${media.length + 1}`, status: 'en cours', bytes: fs.statSync(raw).size };
+      const item = { id, ...ctx.mark(), kind, name: name || `Import ${media.length + 1}`, status: 'en cours', bytes: fs.statSync(raw).size };
       media.unshift(item); mediaStore.save();
       later(() => prepare(item, raw, format));
       return item;
@@ -118,7 +124,7 @@ module.exports = function montage(ctx) {
   }
 
   function removeMedia({ id }) {
-    const item = media.find(m => m.id === id && !m.deleted);
+    const item = media.find(m => m.id === id && !m.deleted && ctx.mine(m));
     if (!item) throw fail('Élément inconnu.', 404);
     for (const f of [item.file, item.poster]) if (f) fs.rmSync(path.join(mediaStore.folder, f), { force: true });
     item.deleted = true; delete item.file; delete item.poster; mediaStore.save();
@@ -129,12 +135,12 @@ module.exports = function montage(ctx) {
   function resolve(ref, types) {
     const { kind, id, name } = ref || {};
     let found = null;
-    if (kind === 'video') { const j = ctx.jobs().find(x => x.id === id && !x.deleted && x.file); if (j) found = { file: path.join(ctx.VIDEOS, j.file), type: 'video' }; }
-    else if (kind === 'photo') { const p = ctx.photos().find(x => x.id === id && !x.deleted); if (p && [p.original, ...p.files.map(f => f.file)].includes(name)) found = { file: path.join(ctx.PHOTOS, p.id, name), type: 'image' }; }
-    else if (kind === 'import') { const m = media.find(x => x.id === id && !x.deleted && x.status === 'prêt'); if (m) found = { file: path.join(mediaStore.folder, m.file), type: m.kind }; }
-    else if (kind === 'song') { const s = ctx.songs.find(x => x.id === id && !x.deleted && x.file); if (s) found = { file: path.join(ctx.songFolder, s.file), type: 'audio' }; }
-    else if (kind === 'film') { const f = films.find(x => x.id === id && !x.deleted && x.file); if (f) found = { file: path.join(filmStore.folder, f.file), type: 'video' }; }
-    else if (kind === 'voice') { const v = ctx.voices.find(x => x.id === id && !x.deleted && x.file); if (v) found = { file: path.join(ctx.voiceFolder, v.file), type: 'audio' }; }
+    if (kind === 'video') { const j = ctx.jobs().find(x => x.id === id && ctx.mine(x) && !x.deleted && x.file); if (j) found = { file: path.join(ctx.VIDEOS, j.file), type: 'video' }; }
+    else if (kind === 'photo') { const p = ctx.photos().find(x => x.id === id && ctx.mine(x) && !x.deleted); if (p && [p.original, ...p.files.map(f => f.file)].includes(name)) found = { file: path.join(ctx.PHOTOS, p.id, name), type: 'image' }; }
+    else if (kind === 'import') { const m = media.find(x => x.id === id && ctx.mine(x) && !x.deleted && x.status === 'prêt'); if (m) found = { file: path.join(mediaStore.folder, m.file), type: m.kind }; }
+    else if (kind === 'song') { const s = ctx.songs.find(x => x.id === id && ctx.mine(x) && !x.deleted && x.file); if (s) found = { file: path.join(ctx.songFolder, s.file), type: 'audio' }; }
+    else if (kind === 'film') { const f = films.find(x => x.id === id && ctx.mine(x) && !x.deleted && x.file); if (f) found = { file: path.join(filmStore.folder, f.file), type: 'video' }; }
+    else if (kind === 'voice') { const v = ctx.voices.find(x => x.id === id && ctx.mine(x) && !x.deleted && x.file); if (v) found = { file: path.join(ctx.voiceFolder, v.file), type: 'audio' }; }
     if (!found || !types.includes(found.type)) throw fail('Un élément choisi n’existe plus.');
     return found;
   }
@@ -390,11 +396,11 @@ module.exports = function montage(ctx) {
     if (!HAS_FFMPEG) throw fail('Outil de montage (ffmpeg) absent du serveur.');
     if (films.some(f => f.kind !== 'clip' && f.status === 'en cours' && !f.deleted)) throw fail('Un montage est déjà en cours.');
     const o = settings(body);
-    const film = { id: Date.now().toString(36), day: today(), title: clean(body.title, 120) || 'Mon film', cost: 0, status: 'en cours' };
+    const film = { id: Date.now().toString(36), day: today(), ...ctx.mark(), title: clean(body.title, 120) || 'Mon film', cost: 0, status: 'en cours' };
     films.unshift(film); filmStore.save();
     later(() => assemble(film, o));
     return film;
   }
 
-  return { newFilm, upload, removeMedia, resolve, later, probe: file => describe(file), folder: mediaStore.folder, list: () => media.filter(m => !m.deleted), usage: () => ({ used: used(), max: MAX_TOTAL }) };
+  return { newFilm, upload, removeMedia, resolve, later, probe: file => describe(file), folder: mediaStore.folder, list: () => media.filter(m => !m.deleted), all: () => media, save: () => mediaStore.save(), usage, setClientQuota };
 };

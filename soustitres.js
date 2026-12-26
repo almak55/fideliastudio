@@ -12,7 +12,7 @@ const TARGETS = { fr: 'français', en: 'anglais', ln: 'lingala', sw: 'swahili', 
 const MAX_SECONDS = 900, MAX_IMAGES = 1800;
 
 module.exports = function subtitles(ctx) {
-  const { ffmpeg, fail, clean, today, fal, falKey, write, parseJson, cap, spent, editor, films, filmStore, makePoster, records, save } = ctx;
+  const { ffmpeg, fail, clean, today, fal, falKey, write, parseJson, capNow, spent, editor, films, filmStore, makePoster, records, save, budget, capFail, mine, mark } = ctx;
   for (const r of records) if (r.status === 'en cours') r.status = 'interrompu';
 
   const source = ref => {
@@ -43,8 +43,9 @@ module.exports = function subtitles(ctx) {
     if (!info.audio) throw fail('Cette vidéo n’a pas de son.');
     const seconds = Math.min(info.duration, MAX_SECONDS);
     const price = Math.max(0.01, Math.ceil(seconds / 60 * PRICE_MINUTE * 100) / 100);
-    if (spent() + price > cap + 1e-9) throw fail(`Plafond du jour atteint (${cap} $).`);
-    const record = { id: Date.now().toString(36), day: today(), video: ref, language: LANGUAGES.includes(body.language) ? body.language : '', cost: price, status: 'en cours' };
+    budget(price);
+    if (spent() + price > capNow() + 1e-9) throw capFail();
+    const record = { id: Date.now().toString(36), day: today(), ...mark(), video: ref, language: LANGUAGES.includes(body.language) ? body.language : '', cost: price, status: 'en cours' };
     records.unshift(record);
     for (const old of records.slice(40)) delete old.words; // seul le coût des anciennes est gardé
     save();
@@ -93,7 +94,7 @@ module.exports = function subtitles(ctx) {
       .sort((a, b) => a.start - b.start);
     if (!events.length) throw fail('Aucun sous-titre à incruster.');
     const top = Math.min(1, Math.max(0, Number(body.top) || 0));
-    const film = { id: Date.now().toString(36), day: today(), kind: 'soustitres', title: clean(body.title, 120) || 'Vidéo sous-titrée', cost: 0, status: 'en cours' };
+    const film = { id: Date.now().toString(36), day: today(), ...mark(), kind: 'soustitres', title: clean(body.title, 120) || 'Vidéo sous-titrée', cost: 0, status: 'en cours' };
     films.unshift(film); filmStore.save();
     editor.later(() => render(film, file, data, events, top));
     return film;
@@ -128,5 +129,5 @@ module.exports = function subtitles(ctx) {
     filmStore.save();
   }
 
-  return { transcribe, translate, burn, list: () => records.filter(r => !r.deleted).slice(0, 20), price: falKey ? PRICE_MINUTE : 0 };
+  return { transcribe, translate, burn, list: () => records.filter(r => !r.deleted && mine(r)).slice(0, 20), price: falKey ? PRICE_MINUTE : 0 };
 };
