@@ -1418,6 +1418,7 @@ async function newClip({ title, song, audio, singers, marks, aspect, consent }) 
 // montage intelligent : import et assemblage (montage.js)
 const editor = require('./montage')({ FFMPEG, HAS_FFMPEG, ffmpeg, fail, clean, today, store, filmStore, films, makePoster: (f, i) => makePoster(f, i), VIDEOS, PHOTOS,
   mine: comptes.mine, mark: comptes.mark, paying: comptes.paying, jobs: () => jobs, photos: () => photos, songs, songFolder: musicStore.folder, voices, voiceFolder: voiceStore.folder });
+const agent = require('./agent')({ fail, engines: lyricEngines, xai, key: () => KEY, textModel: TEXT_MODEL, parseJson, comptes, styles: Object.keys(IMAGE_STYLES), aspects: IMAGE_ASPECTS });
 const series = require('./series')({ fail, clean, today, store, comptes, spent: spentToday, cap: () => DAILY_CAP, capFail: (...a) => capFail(...a), key: KEY, base: BASE, xai, askJson, jobs, saveJobs: save, looks: LOOKS, rules: DIALOGUE_SHORT, promptMax: VIDEO_PROMPT_MAX });
 const subtitling = require('./soustitres')({ ffmpeg, fail, clean, today, fal: falQueue, falKey: FAL_KEY, write: lyricText, parseJson, capNow: () => DAILY_CAP, spent: spentToday, capFail, budget: comptes.budget, mine: comptes.mine, mark: comptes.mark,
   editor, films, filmStore, makePoster: (f, i) => makePoster(f, i), records: subStore.list, save: subStore.save });
@@ -1737,6 +1738,7 @@ async function serve(req, res, send) {
         if (url.pathname.startsWith('/api/admin/')) return send(200, await admin.handle('POST', url, body));
       }
       if (url.pathname === '/api/enrichir') return send(200, await enrich(body));
+      if (url.pathname === '/api/agent') return send(200, await agent.reply(body));
       if (url.pathname === '/api/image-video') return send(200, await createImage(body));
       if (url.pathname === '/api/generer') return send(200, await generate(body));
       if (url.pathname === '/api/series/enregistrer') return send(200, series.record(body));
@@ -1832,6 +1834,7 @@ async function serve(req, res, send) {
     if (url.pathname === '/studio.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'studio.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/scenario.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'scenario.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/compte.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'compte.js')), 'text/javascript; charset=utf-8');
+    if (url.pathname === '/agent.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'agent.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/series.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'series.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/enhance.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'enhance.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/logo.jpg') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'logo.jpg')), 'image/jpeg');

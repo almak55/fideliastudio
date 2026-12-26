@@ -198,6 +198,20 @@ dialog.full>*{flex:none}
 [data-view="series"] .panel{margin-bottom:14px}[data-view="series"] .field input:not([type=file]),[data-view="series"] .field select{width:100%}[data-view="series"] input[type=file]{max-width:100%}
 [data-view="series"] .panel img{max-width:100%;max-height:240px;object-fit:contain;border-radius:10px}[data-view="series"] .chip img.face{width:32px;height:32px;object-fit:cover;border-radius:50%}
 [data-view="series"] audio{width:100%}[data-view="series"] .element{gap:2px;padding-right:4px}[data-view="series"] .element button{min-height:36px;min-width:36px;padding:0}[data-view="series"] details.box summary{min-height:44px;cursor:pointer}[data-view="series"] .chip{min-height:44px}
+.agent-open{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;max-width:420px;border:1px solid #2dd4bf;border-radius:16px;background:linear-gradient(180deg,#0f3d3b,#0a2524);color:#f2f3f7;padding:12px 18px}.agent-open small{color:#b7ece6}
+#agentLog{display:flex;flex-direction:column;gap:14px;max-width:760px;margin-bottom:14px}
+#agentLog p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.agent-me{align-self:flex-end;max-width:85%;background:#2a2413;border:1px solid #6d5a22;border-radius:16px 16px 4px 16px;padding:10px 14px}.agent-me img{max-width:160px;border-radius:10px;display:block;margin-bottom:6px}
+.agent-bot{display:flex;flex-direction:column;gap:10px;background:#141926;border:1px solid #3a4256;border-radius:16px 16px 16px 4px;padding:14px;min-width:0}
+.agent-card{display:flex;flex-direction:column;gap:8px;border:1px solid #2dd4bf66;border-radius:12px;padding:12px;background:#0f1522;min-width:0}.agent-card small{color:#7fdcd0}
+.agent-card .agent-preview{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;color:#c9cedb;font-size:14px}
+.agent-card summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
+.agent-field{display:flex;flex-direction:column;gap:4px;font-size:14px;color:#aab1c3}.agent-field textarea{width:100%;box-sizing:border-box}
+.agent-consent{display:flex;gap:10px;align-items:flex-start;font-size:14px}.agent-consent input{width:22px;height:22px;flex:none}
+.agent-results{display:flex;flex-direction:column;gap:10px}.agent-results:empty{display:none}.agent-results img,.agent-results video{display:block;max-width:100%;max-height:420px;border-radius:12px;margin-bottom:6px}
+.agent-wait{color:#ffe9a8}
+#agentForm{position:sticky;bottom:0;z-index:3;padding:12px;gap:8px}#agentInput{width:100%;box-sizing:border-box;font:inherit;resize:vertical}#agentThumb{height:64px;border-radius:8px}
+#agentForm .msg:empty{display:none}.agent-clip{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #3a4256;border-radius:10px;cursor:pointer;position:relative}.agent-clip input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
 </style></head><body>
 <aside>
   <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
@@ -224,6 +238,7 @@ dialog.full>*{flex:none}
           <button type="button" data-go="photo"><svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><defs><linearGradient id="ipg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6cf"/><stop offset=".46" stop-color="#f6c760"/><stop offset=".54" stop-color="#cf8f2e"/><stop offset="1" stop-color="#fbd77f"/></linearGradient><radialGradient id="ipl" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="#b8e2ff"/><stop offset=".35" stop-color="#2569a8"/><stop offset="1" stop-color="#050a16"/></radialGradient></defs><ellipse cx="33" cy="59" rx="23" ry="3" fill="#000" opacity=".45"/><g transform="translate(2.4,4)" fill="#7a5216" stroke="#7a5216"><path d="M19 20l4-8h16l4 8z" stroke-linejoin="round"/><rect x="5" y="19" width="52" height="34" rx="7"/></g><g transform="translate(1.7999999999999998,3)" fill="#7a5216" stroke="#7a5216"><path d="M19 20l4-8h16l4 8z" stroke-linejoin="round"/><rect x="5" y="19" width="52" height="34" rx="7"/></g><g transform="translate(1.2,2)" fill="#7a5216" stroke="#7a5216"><path d="M19 20l4-8h16l4 8z" stroke-linejoin="round"/><rect x="5" y="19" width="52" height="34" rx="7"/></g><g transform="translate(0.6,1)" fill="#7a5216" stroke="#7a5216"><path d="M19 20l4-8h16l4 8z" stroke-linejoin="round"/><rect x="5" y="19" width="52" height="34" rx="7"/></g><g fill="url(#ipg)" stroke="#fff1bd" stroke-width=".6"><path d="M19 20l4-8h16l4 8z" stroke-linejoin="round"/><rect x="5" y="19" width="52" height="34" rx="7"/></g><circle cx="31" cy="36" r="13.5" fill="#171c2a"/><circle cx="31" cy="36" r="11.5" fill="none" stroke="url(#ipg)" stroke-width="2"/><circle cx="31" cy="36" r="8.5" fill="url(#ipl)"/><circle cx="27.8" cy="32.8" r="2.2" fill="#fff" opacity=".9"/><rect x="46" y="24" width="7" height="4.5" rx="1.5" fill="#fff8dc"/><circle cx="12" cy="26" r="2" fill="#ff3b30"/></svg>Photo IA</button>
           <button type="button" data-go="musique"><svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><defs><linearGradient id="img" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6cf"/><stop offset=".46" stop-color="#f6c760"/><stop offset=".54" stop-color="#cf8f2e"/><stop offset="1" stop-color="#fbd77f"/></linearGradient><radialGradient id="iml" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="#b8e2ff"/><stop offset=".35" stop-color="#2569a8"/><stop offset="1" stop-color="#050a16"/></radialGradient></defs><ellipse cx="33" cy="59" rx="23" ry="3" fill="#000" opacity=".45"/><g transform="translate(2.4,4)" fill="#7a5216" stroke="#7a5216"><path d="M22 14l30-7v11l-30 7z" stroke-linejoin="round"/><rect x="22" y="18" width="5" height="28"/><rect x="47" y="12" width="5" height="28"/><ellipse cx="18" cy="46" rx="10" ry="7.5" transform="rotate(-18 18 46)"/><ellipse cx="43" cy="40" rx="10" ry="7.5" transform="rotate(-18 43 40)"/></g><g transform="translate(1.7999999999999998,3)" fill="#7a5216" stroke="#7a5216"><path d="M22 14l30-7v11l-30 7z" stroke-linejoin="round"/><rect x="22" y="18" width="5" height="28"/><rect x="47" y="12" width="5" height="28"/><ellipse cx="18" cy="46" rx="10" ry="7.5" transform="rotate(-18 18 46)"/><ellipse cx="43" cy="40" rx="10" ry="7.5" transform="rotate(-18 43 40)"/></g><g transform="translate(1.2,2)" fill="#7a5216" stroke="#7a5216"><path d="M22 14l30-7v11l-30 7z" stroke-linejoin="round"/><rect x="22" y="18" width="5" height="28"/><rect x="47" y="12" width="5" height="28"/><ellipse cx="18" cy="46" rx="10" ry="7.5" transform="rotate(-18 18 46)"/><ellipse cx="43" cy="40" rx="10" ry="7.5" transform="rotate(-18 43 40)"/></g><g transform="translate(0.6,1)" fill="#7a5216" stroke="#7a5216"><path d="M22 14l30-7v11l-30 7z" stroke-linejoin="round"/><rect x="22" y="18" width="5" height="28"/><rect x="47" y="12" width="5" height="28"/><ellipse cx="18" cy="46" rx="10" ry="7.5" transform="rotate(-18 18 46)"/><ellipse cx="43" cy="40" rx="10" ry="7.5" transform="rotate(-18 43 40)"/></g><g fill="url(#img)" stroke="#fff1bd" stroke-width=".6"><path d="M22 14l30-7v11l-30 7z" stroke-linejoin="round"/><rect x="22" y="18" width="5" height="28"/><rect x="47" y="12" width="5" height="28"/><ellipse cx="18" cy="46" rx="10" ry="7.5" transform="rotate(-18 18 46)"/><ellipse cx="43" cy="40" rx="10" ry="7.5" transform="rotate(-18 43 40)"/></g><g fill="#fff" opacity=".65"><ellipse cx="14.5" cy="43" rx="3.6" ry="1.7" transform="rotate(-25 14.5 43)"/><ellipse cx="39.5" cy="37" rx="3.6" ry="1.7" transform="rotate(-25 39.5 37)"/><path d="M24 15.5l26-6v1.6l-26 6z"/></g></svg>Musique IA</button>
         </div>
+        <button type="button" class="agent-open" data-go="agent"><b>💬 Demander à l’Agent IA</b><small>Décrivez votre idée, il prépare la photo ou la vidéo</small></button>
         <button type="button" class="smart" data-camera="auto"><b>✨ FideliA AI Smart</b><small>Une belle photo, fidèle à la réalité</small></button>
         <button class="gold" type="button" data-go="nouveau">+ Créer un nouveau projet</button>
       </div>
@@ -232,6 +247,17 @@ dialog.full>*{flex:none}
     <div class="grid modes"></div>
     <div class="row" style="justify-content:space-between"><h2>Mes projets récents</h2><button type="button" data-go="projets">Voir tous mes projets</button></div>
     <div class="grid wide" id="recent"></div>
+  </section>
+
+  <section data-view="agent" hidden>
+    <div class="row" style="justify-content:space-between;max-width:760px"><h1>Agent IA</h1><button type="button" id="agentNew">Nouvelle discussion</button></div>
+    <div id="agentLog" aria-live="polite"></div>
+    <form id="agentForm" class="panel">
+      <div id="agentAttached" class="row" hidden><img id="agentThumb" alt="Photo à envoyer"><button type="button" id="agentDetach">Retirer la photo</button></div>
+      <textarea id="agentInput" rows="2" maxlength="3000" placeholder="Écrivez votre idée…" aria-label="Votre message"></textarea>
+      <div class="row"><label class="agent-clip">📎 Photo<input type="file" id="agentFile" accept="image/png,image/jpeg,image/webp"></label><button type="button" id="agentMic">🎤 Dicter</button><button class="gold" id="agentSend" style="flex:1 1 120px">Envoyer</button></div>
+      <p class="msg" id="agentStatus" role="status"></p>
+    </form>
   </section>
 
   <section data-view="nouveau" hidden><h1>Nouveau projet</h1><div class="grid modes"></div></section>
@@ -619,6 +645,7 @@ const short = (t, n = 60) => t.length > n ? t.slice(0, n) + '…' : t;
 const MENU = [
   ['accueil', 'Accueil', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', '#3d6fe0'],
   ['nouveau', 'Nouveau projet', 'M12 5v14M5 12h14', '#c8922f'],
+  ['agent', 'Agent IA', 'M4 5h16v11H9l-5 4zM9 10h.01M12 10h.01M15 10h.01', '#0ea5a0'],
   'Mon espace',
   ['projets', 'Mes projets', 'M3 6h6l2 3h10v11H3z', '#5b6ee8'],
   ['modeles', 'Modèles & Styles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', '#8b5cf6'],
@@ -848,6 +875,7 @@ function render() {
   if (state.account) { const b = document.querySelector('[data-nav="abonnement"]'); b.querySelector('span:not(.nic)').textContent = 'Mon compte'; b.querySelector('small')?.remove(); }
   for (const o of document.querySelectorAll('#quality [value="studio"]')) o.hidden = o.disabled = client();
   if (view === 'abonnement' && state.account) window.renderAccount?.();
+  if (view === 'agent') window.renderAgent?.();
   $('price').textContent = `Coût estimé : ${prix(price(), 2)}`;
   for (const o of $('aspect').options) if (['4:5', '5:4'].includes(o.value)) o.hidden = o.disabled = !state.montageReady;
   $('voicePrice').textContent = `Coût estimé : ${prix(voicePrice(), 3)}`;
@@ -1332,4 +1360,4 @@ load().catch(e => { $('budget').textContent = e.message; });
 </script>
 <script src="/enhance.js"></script>
 <script src="/scenario.js"></script>
-<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script><script src="/compte.js"></script><script src="/series.js"></script></body></html>
+<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script><script src="/compte.js"></script><script src="/series.js"></script><script src="/agent.js"></script></body></html>
