@@ -195,6 +195,9 @@ dialog.full>*{flex:none}
 @media(max-width:600px){.createbar{gap:8px;padding:10px 12px}.createbar .sum{flex-basis:100%}.createbar .gold{min-height:46px}}
 .createbar .msg{flex-basis:100%}.createbar .msg:empty{display:none}
 @media(max-height:620px){.createbar{position:static}}
+[data-view="series"] .panel{margin-bottom:14px}[data-view="series"] .field input:not([type=file]),[data-view="series"] .field select{width:100%}[data-view="series"] input[type=file]{max-width:100%}
+[data-view="series"] .panel img{max-width:100%;max-height:240px;object-fit:contain;border-radius:10px}[data-view="series"] .chip img.face{width:32px;height:32px;object-fit:cover;border-radius:50%}
+[data-view="series"] audio{width:100%}[data-view="series"] .chip{min-height:44px}
 </style></head><body>
 <aside>
   <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
@@ -289,6 +292,15 @@ dialog.full>*{flex:none}
       <div class="row"><button class="gold" id="go" type="button">Générer la vidéo</button><span id="price"></span></div>
       <p class="msg" id="msg"></p>
     </div>
+  </section>
+
+  <section data-view="series" hidden>
+    <h1>Films &amp; Séries</h1>
+    <p class="hint">Chaque projet garde sa fiche et ses personnages. L'IA les relit avant chaque nouvelle séquence.</p>
+    <div class="chips" id="serieList"></div>
+    <div class="panel" id="serieForm" hidden></div>
+    <div class="panel" id="episodeForm" hidden></div>
+    <h2 id="episodesTitle" hidden>Vidéos du projet</h2><div class="grid wide" id="episodes"></div>
   </section>
 
   <section data-view="photo" hidden>
@@ -613,6 +625,7 @@ const MENU = [
   'Créer',
   ['scenario', 'Scénario IA', 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4', '#d98a1f'],
   ['video', 'Générateur vidéo IA', 'M3 5h18v14H3zM10 9l5 3-5 3z', '#e0403f'],
+  ['series', 'Projets films & séries', 'M3 9h18v11H3zM8 9l4-5 4 5M7 13h4M7 16h6M16 13v3', '#c2410c'],
   ['photo', 'Studio Photo', 'M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', '#0f9b8e'],
   ['voix', 'Voix & Narration', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', '#d9467f'],
   ['musique', 'Musique & Sons', 'M9 18V5l11-2v13M9 18a3 2 0 1 1-6 0 3 2 0 0 1 6 0zM20 16a3 2 0 1 1-6 0 3 2 0 0 1 6 0z', '#9b46d9'],
@@ -639,7 +652,7 @@ const MODES = [['doc', 'Documentaire IA', 'Réalisez des documentaires percutant
   ['serie', 'Série IA', 'Produisez vos séries et mini-séries.', 'serie'], ['reportage', 'Reportage IA', 'Générez des reportages d\'actualité et des enquêtes.', 'reportage'],
   ['video', 'Vidéo IA (Prompt)', 'Transformez vos idées en vidéos en quelques clics.', null], ['scenario', 'Scénario IA', 'Écrivez des scénarios professionnels avec l\'IA.', 'scenario']];
 for (const box of document.querySelectorAll('.modes')) for (const [img, title, text, type] of MODES)
-  box.append(el('button', { type: 'button', className: 'card', onclick: () => { if (type) { $('type').value = type; go('scenario'); } else go('video'); } },
+  box.append(el('button', { type: 'button', className: 'card', onclick: () => { if (type === 'serie') go('series'); else if (type) { $('type').value = type; go('scenario'); } else go('video'); } },
     el('img', { src: `/img/${img}.jpg`, alt: '' }), el('span', {}, el('b', { textContent: title }), el('small', { textContent: text }))));
 
 const STYLES = [['chaud', 'Chaud cinéma', 'Lumière dorée, contraste, couleurs riches'], ['naturel', 'Naturel', 'Couleurs fidèles'], ['documentaire', 'Documentaire', 'Lumière naturelle, caméra stable'],
@@ -689,11 +702,11 @@ async function remove(url, id, what) {
 
 // chaque média : titre, sous-titre, vignette et fiche détaillée
 const videoItem = j => ({
-  del: '/api/sequence/supprimer', id: j.id, title: short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, '')), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${prix(j.cost, 2)}`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
+  del: '/api/sequence/supprimer', id: j.id, title: j.serie ? `${j.serie} · ${j.unit} ${j.episode}` : short(j.prompt.replace(/^\s*SCÈNE\s*:?\s*/, '')), text: `${j.status} · ${j.duration} s · ${j.resolution} · ${prix(j.cost, 2)}`, search: j.prompt, file: j.file && `/videos/${j.file}`, name: j.file,
   thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: j.file ? '▶ Vidéo' : j.status }),
   show() { open('Séquence vidéo', j.file && el('video', { src: `/videos/${j.file}`, controls: true, playsInline: true }), el('p', { textContent: j.prompt }), j.error && el('p', { className: 'msg', textContent: j.error }),
     el('div', { className: 'row' }, j.file && link(`/videos/${j.file}`, j.file),
-      button('Reprendre ce prompt', () => { $('prompt').value = j.prompt; $('detail').close(); go('video'); }),
+      j.serieId ? button('Reprendre ce script', () => { $('detail').close(); window.reuseEpisode(j); }) : button('Reprendre ce prompt', () => { $('prompt').value = j.prompt; $('detail').close(); go('video'); }),
       button('Supprimer', () => remove('/api/sequence/supprimer', j.id, 'cette séquence'), 'danger'))); },
 });
 const photoItem = p => {
@@ -828,7 +841,7 @@ function render() {
   $('budget').textContent = (client() ? `Solde : ${creditCount(state.account.credits)}` : `Budget du jour : ${prix(state.spent, 2)} / ${state.cap} $`) + (state.simulation ? ' · simulation' : '');
   $('announce').textContent = state.announce || ''; $('announce').hidden = !state.announce;
   // fonctions fermées depuis le tableau de bord : retirées du menu des clients
-  const hidden = { video: ['video', 'scenario'], photo: ['photo'], voix: ['voix'], musique: ['musique'], clip: ['clip'], montage: ['montage'], soustitres: ['soustitres'] };
+  const hidden = { video: ['video', 'scenario', 'series'], photo: ['photo'], voix: ['voix'], musique: ['musique'], clip: ['clip'], montage: ['montage'], soustitres: ['soustitres'] };
   for (const [feature, names] of Object.entries(hidden)) for (const name of names) { const b = document.querySelector(`[data-nav="${name}"]`); if (b) b.hidden = !!state.closed?.includes(feature); }
   if (state.account?.admin && !$('dashboard')) $('nav').append(el('a', { id: 'dashboard', className: 'entry', href: '/admin', innerHTML: menuContent('Tableau de bord', 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z', '#b0892f') }));
   // avec les comptes, le menu « Abonnement » devient « Mon compte »
@@ -841,6 +854,7 @@ function render() {
   const videos = state.jobs.map(videoItem), photos = state.photos.map(photoItem), voices = state.voices.map(voiceItem), scripts = state.scripts.map(scriptItem), songs = state.songs.map(songItem), films = state.films.map(filmItem);
   $('musicPrice').textContent = `Coût : ${prix(songPrice(), 2)}`;
   if (view === 'musique') gallery('songs', songs);
+  if (view === 'series') window.renderSeries?.();
   if (view === 'montage') { window.renderMontage?.(); gallery('films', films.filter((_, i) => !['clip', 'soustitres'].includes(state.films[i].kind))); }
   if (view === 'soustitres') { window.renderSubtitles?.(); gallery('subtitled', films.filter((_, i) => state.films[i].kind === 'soustitres')); }
   if (view === 'clip') { renderClip(); gallery('clips', films.filter((_, i) => state.films[i].kind === 'clip')); }
@@ -1318,4 +1332,4 @@ load().catch(e => { $('budget').textContent = e.message; });
 </script>
 <script src="/enhance.js"></script>
 <script src="/scenario.js"></script>
-<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script><script src="/compte.js"></script></body></html>
+<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script><script src="/compte.js"></script><script src="/series.js"></script></body></html>
