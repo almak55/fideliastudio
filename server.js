@@ -68,15 +68,131 @@ const VIDEO_PROMPT_MAX = 4096; // limite du service vidéo
 const EDIT_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'modification.md'), 'utf8').trim();
 const EDIT_FIELDS = { vetements: ['Vêtements', 600], decor: ['Décor et environnement', 600], posture: ['Posture', 600], libre: ['Demande ou script', 2000] };
 // première barrière, avant les filtres du service d'images ; « pieds nus » et « bras nus » restent permis
-const EDIT_BANNED = /(?<!\p{L})(nue?s?|nudit\p{L}*|d[ée]nud\p{L}*|d[ée]shabill\p{L}*|sans (v[êe]tements?|habits?|haut)|seins?|fesses?|topless|lingerie|sous[- ]v[êe]tements?|culottes?|soutien[- ]gorge|strings?|bikinis?|maillots? de bain|[ée]rotiques?|sexy|sexuel\p{L}*|porn\p{L}*|nude|naked|undress\p{L}*|underwear|swimsuit)(?!\p{L})/iu;
+const NUDE = /(?<!\p{L})(nue?s?|nudit\p{L}*|d[ée]nud\p{L}*|d[ée]shabill\p{L}*|sans (v[êe]tements?|habits?|haut)|seins?|fesses?|topless|[ée]rotiques?|sexy|sexuel\p{L}*|porn\p{L}*|nude|naked|undress\p{L}*)(?!\p{L})/iu;
+const SKIMPY = /(?<!\p{L})(lingerie|sous[- ]v[êe]tements?|culottes?|soutien[- ]gorge|strings?|bikinis?|maillots? de bain|underwear|swimsuit)(?!\p{L})/iu;
+const bareLimbs = /(?<!\p{L})(pieds|bras|t[êe]te) nue?s?(?!\p{L})/giu;
 
 function editRequest(edit, consent) {
   const lines = Object.entries(EDIT_FIELDS).map(([key, [label, max]]) => [label, String(edit?.[key] || '').trim().slice(0, max)]).filter(([, text]) => text);
   if (!lines.length) throw fail('Écrivez ce qu’il faut modifier : vêtements, décor, posture ou votre script.');
   if (consent !== true) throw fail('Confirmez que les personnes de la photo sont majeures et d’accord.');
-  if (lines.some(([, text]) => EDIT_BANNED.test(text.replace(/(?<!\p{L})(pieds|bras|t[êe]te) nue?s?(?!\p{L})/giu, ''))))
+  if (lines.some(([, text]) => NUDE.test(text.replace(bareLimbs, '')) || SKIMPY.test(text)))
     throw fail('Demande refusée : pas de nudité, de tenue dénudée (lingerie, maillot de bain) ni de contenu sexuel.');
   return `${EDIT_PROMPT}\n\nChangements demandés :\n${lines.map(([label, text]) => `- ${label} : ${text}`).join('\n')}`;
+}
+
+// restauration de photos anciennes : travaux au choix
+const RESTORE_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'restauration.md'), 'utf8').trim();
+const RESTORE_OPTIONS = {
+  reparer: 'Réparer les déchirures, plis, taches, rayures et parties effacées.',
+  nettete: 'Retrouver la netteté et les détails, réduire le flou, le bruit et le grain excessif.',
+  couleurs: 'Raviver les couleurs, corriger le jaunissement, l’exposition et le contraste.',
+  coloriser: 'Coloriser la photo noir et blanc ou sépia avec des couleurs naturelles et plausibles pour l’époque.',
+};
+
+// agrandissement HD et détourage : moteurs qui gardent les pixels d'origine (chez fal, comme le clip)
+const HD_MODEL = 'fal-ai/topaz/upscale/image', HD_PRICE = 0.08, HD_PIXELS = 16e6; // 16 Mpx : lisible sur tous les téléphones
+const CUT_MODEL = 'fal-ai/birefnet/v2', CUT_PRICE = 0.01; // facturé au temps de calcul : montant réservé par prudence
+
+async function falImage(job, model, input) {
+  const headers = { Authorization: `Key ${FAL_KEY}` };
+  const refused = (status, text) => {
+    console.error('Image', model, status, text.slice(0, 500));
+    if (status === 401 || status === 403) return new Error(`Moteur image : accès refusé (code ${status}). Vérifiez la clé FAL_KEY et le crédit du compte.`);
+    return providerError('Moteur image', status, text);
+  };
+  const giveBack = () => { job.cost = 0; }; // un travail refusé ou échoué n'est pas compté
+  const r = await fetch(`${FAL_URL}/${model}`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: AbortSignal.timeout(180000) });
+  const sent = await r.text();
+  if (!r.ok) { giveBack(); throw refused(r.status, sent); }
+  const task = JSON.parse(sent);
+  for (const url of [task.status_url, task.response_url]) if (new URL(url).origin !== new URL(FAL_URL).origin) throw new Error('Moteur image : réponse inattendue.');
+  const end = Date.now() + 10 * 60e3;
+  while (Date.now() < end) {
+    await pause(Math.min(CLIP_WAIT, 3000));
+    const s = await fetch(task.status_url, { headers, signal: AbortSignal.timeout(60000) }).catch(() => null);
+    if (!s || s.status === 429 || s.status >= 500) continue;
+    const text = await s.text();
+    if (!s.ok) throw refused(s.status, text);
+    const state = JSON.parse(text);
+    if (state.status !== 'COMPLETED') continue;
+    if (state.error) { giveBack(); throw refused(422, String(state.error)); }
+    const res = await fetch(task.response_url, { headers, signal: AbortSignal.timeout(120000) });
+    const body = await res.text();
+    if (!res.ok) { giveBack(); throw refused(res.status, body); }
+    const url = JSON.parse(body).image?.url;
+    if (!url) throw new Error('Aucune image renvoyée.');
+    const file = await fetch(url, { signal: AbortSignal.timeout(180000) });
+    if (!file.ok) throw new Error(`Moteur image : téléchargement impossible (code ${file.status}).`);
+    return Buffer.from(await file.arrayBuffer());
+  }
+  throw new Error('Moteur image : trop long, abandon après 10 minutes.');
+}
+
+// taille réelle de la photo reçue, pour borner l'agrandissement
+const imageSize = file => new Promise(resolve => execFile(FFMPEG, ['-hide_banner', '-i', file], (err, out, log) => {
+  const m = String(log).match(/Video:.*?, (\d{2,5})x(\d{2,5})/);
+  resolve(m ? [Number(m[1]), Number(m[2])] : null);
+}));
+
+async function processEnhance(job, tool, image, { factor, denoise }) {
+  try {
+    let data;
+    if (tool === 'hd') {
+      const size = await imageSize(path.join(PHOTOS, job.id, job.original));
+      if (!size) { job.cost = 0; throw new Error('Cette photo n’a pas pu être lue.'); }
+      const upscale = Math.floor(Math.max(1, Math.min(Number(factor) === 4 ? 4 : 2, Math.sqrt(HD_PIXELS / (size[0] * size[1])))) * 100) / 100;
+      data = await falImage(job, HD_MODEL, { image_url: image, model: 'Standard V2', upscale_factor: upscale, output_format: 'jpeg',
+        face_enhancement: true, face_enhancement_creativity: 0, enable_safety_checker: true, ...(denoise ? { denoise: 0.6, fix_compression: 0.5 } : {}) });
+    } else {
+      data = await falImage(job, CUT_MODEL, { image_url: image, model: 'General Use (Heavy)', operating_resolution: '2048x2048', refine_foreground: true, output_format: 'png', sync_mode: true });
+    }
+    const name = tool === 'hd' ? 'hd' : 'detourage', file = `${name}.${tool === 'hd' ? 'jpg' : 'png'}`;
+    if (!job.deleted) fs.writeFileSync(path.join(PHOTOS, job.id, file), data);
+    job.files = [{ name, file }];
+  } catch (e) { job.error = e.message; }
+  job.status = job.files.length ? 'prêt' : 'échec';
+  savePhotos();
+}
+
+// création d'une image à partir d'un texte : style, format et résolution au choix
+const IMAGE_STYLES = {
+  photo: 'Photographie réaliste professionnelle, lumière naturelle, détails fins.',
+  portrait: 'Portrait de studio professionnel, éclairage doux et soigné, fond sobre.',
+  cinema: 'Image de cinéma, étalonnage cinématographique, profondeur de champ.',
+  illustration: 'Illustration numérique soignée, traits nets, couleurs harmonieuses.',
+  aquarelle: 'Peinture à l’aquarelle sur papier, couleurs transparentes.',
+  huile: 'Peinture à l’huile, touches de pinceau visibles, lumière de maître.',
+  '3d': 'Rendu 3D de grande qualité, matières et éclairage réalistes.',
+  affiche: 'Affiche graphique moderne, composition forte, espace pour un titre.',
+};
+const IMAGE_ASPECTS = ['1:1', '4:5', '3:4', '4:3', '16:9', '9:16'];
+const IMAGE_SIZES = { std: [1024 * 1024, 0.2], '2k': [2048 * 1152, 0.3], '4k': [8294400, 0.5] }; // pixels, $ réservés
+
+function newImage({ prompt, style, aspect, resolution }) {
+  const text = String(prompt || '').trim().slice(0, 3000);
+  if (text.length < 3) throw fail('Décrivez l’image voulue.');
+  if (!Object.hasOwn(IMAGE_STYLES, style) || !IMAGE_ASPECTS.includes(aspect) || !Object.hasOwn(IMAGE_SIZES, resolution)) throw fail('Réglage inconnu.');
+  if (NUDE.test(text.replace(bareLimbs, ''))) throw fail('Demande refusée : pas de nudité ni de contenu sexuel.');
+  if (!OPENAI_KEY) throw fail('La création d’image n’est pas disponible (clé manquante).');
+  const [pixels, price] = IMAGE_SIZES[resolution];
+  if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
+  const job = { id: Date.now().toString(36), day: today(), created: true, cost: price, status: 'en cours', files: [] };
+  photos.unshift(job); savePhotos();
+  (async () => {
+    const r = await fetch(OPENAI_URL + '/images/generations', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: OPENAI_MODEL, quality: 'high', output_format: 'jpeg', size: proSize(...aspect.split(':').map(Number), pixels),
+        prompt: `${IMAGE_STYLES[style]}\n${text}\nAucune nudité, rien de sexuel.` }), signal: AbortSignal.timeout(300000) });
+    const body = await r.text();
+    if (!r.ok) { if (r.status < 500) job.cost = 0; throw providerError('Création d’image', r.status, body); }
+    const out = JSON.parse(body), u = out.usage;
+    if (u) job.cost = ((u.input_tokens_details?.text_tokens || u.input_tokens || 0) * 5 + (u.output_tokens || 0) * 30) / 1e6;
+    if (!out.data?.[0]?.b64_json) throw new Error('Aucune image renvoyée.');
+    fs.mkdirSync(path.join(PHOTOS, job.id), { recursive: true });
+    if (!job.deleted) fs.writeFileSync(path.join(PHOTOS, job.id, 'original.jpg'), Buffer.from(out.data[0].b64_json, 'base64'));
+    job.original = 'original.jpg'; job.status = 'prêt'; savePhotos();
+  })().catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
+  return job;
 }
 
 async function retouch(dataUrl, instruction) {
@@ -167,7 +283,7 @@ function instructions(mode, options, consigne) {
 async function processPhoto(job, image, instruction) {
   try {
     const out = OPENAI_KEY ? await proRetouch(job, image, instruction) : await retouch(image, instruction);
-    const name = job.edit ? 'modification' : OPENAI_KEY ? 'naturel' : 'fidele';
+    const name = job.kind || (OPENAI_KEY ? 'naturel' : 'fidele');
     const file = `${name}.${out.ext}`;
     if (!job.deleted) fs.writeFileSync(path.join(PHOTOS, job.id, file), out.data);
     job.files = [{ name, file }];
@@ -178,11 +294,19 @@ async function processPhoto(job, image, instruction) {
 
 const photoPrice = (quality = '4k') => OPENAI_KEY ? (quality === '2k' ? OPENAI_RESERVE_2K : OPENAI_RESERVE) : GEMINI_KEY ? PHOTO_RATE : 0;
 
-function newPhoto({ image, original, consigne, width, height, local, options, mode, quality, edit, consent }) {
+function newPhoto({ image, original, consigne, width, height, local, options, mode, quality, edit, consent, tool, factor, denoise }) {
   if (!/^data:image\/(png|jpeg|webp);base64,/.test(image || '')) throw fail('Photo PNG, JPEG ou WebP attendue.');
-  const change = edit ? editRequest(edit, consent) : null; // refusée avant tout enregistrement et toute dépense
-  if (change) local = false;
-  const price = local === true ? 0 : photoPrice(quality);
+  if (tool && !['restauration', 'hd', 'detourage'].includes(tool)) throw fail('Outil inconnu.');
+  let change = edit && !tool ? editRequest(edit, consent) : null; // refusée avant tout enregistrement et toute dépense
+  if (tool === 'restauration') {
+    const work = (Array.isArray(options) ? options : []).filter(o => Object.hasOwn(RESTORE_OPTIONS, o));
+    if (!work.length) throw fail('Choisissez au moins un travail de restauration.');
+    change = `${RESTORE_PROMPT}\n${work.map(o => `- ${RESTORE_OPTIONS[o]}`).join('\n')}`;
+  }
+  const fal = tool === 'hd' || tool === 'detourage';
+  if (fal && !FAL_KEY) throw fail('Cet outil n’est pas configuré : ajoutez la clé FAL_KEY (fal.ai) dans Render.');
+  if (change || fal) local = false;
+  const price = tool === 'hd' ? HD_PRICE : tool === 'detourage' ? CUT_PRICE : local === true ? 0 : photoPrice(quality);
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
   const job = { id: Date.now().toString(36), day: today(), size: proSize(width, height, quality === '2k' ? 2048 * 1152 : undefined), reserve: price, smallSize: proSize(width, height, 2048 * 1152), cost: price, status: 'en cours', files: [] };
   const source = /^data:image\/(png|jpeg|webp);base64,/.test(original || '') ? original : image;
@@ -196,9 +320,10 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
     fs.writeFileSync(path.join(PHOTOS, job.id, file), Buffer.from(edited, 'base64'));
     job.files = [{ name: 'edition', file }]; job.status = 'prêt';
   }
-  if (change) job.edit = true;
+  if (change) job.kind = tool === 'restauration' ? 'restauration' : 'modification';
   photos.unshift(job); savePhotos();
   if (local === true) return job;
+  if (fal) { processEnhance(job, tool, image, { factor, denoise }).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); }); return job; }
   if (!OPENAI_KEY && !GEMINI_KEY) { job.status = 'simulé'; savePhotos(); return job; }
   const extra = change ? '' : instructions(mode, options, consigne);
   processPhoto(job, image, change || PHOTO_PROMPT + (extra ? `\n\nDemandes complémentaires :\n${extra}` : '')).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
@@ -425,7 +550,7 @@ function updateScene({ id, index, prompt, narration, image, videoId, resolution 
   if (!scene) throw fail('Séquence inconnue.', 404);
   if (typeof prompt === 'string') scene.prompt = prompt.trim().slice(0, 3000);
   if (typeof narration === 'string') scene.narration = narration.trim().slice(0, 500);
-  if (image === '' || /^\/photos\/[a-z0-9]+\/(original|edition|naturel|modification)\.(jpg|png|webp)$/.test(image || '')) scene.image = image;
+  if (image === '' || /^\/photos\/[a-z0-9]+\/(original|edition|naturel|modification|restauration|hd)\.(jpg|png|webp)$/.test(image || '')) scene.image = image;
   if (videoId && jobs.some(j => j.id === videoId)) scene.videoId = videoId;
   if (Object.hasOwn(RATES, resolution || '')) item.resolution = resolution;
   scripts.save(); return item;
@@ -1572,9 +1697,10 @@ http.createServer(async (req, res) => {
       const del = url.pathname.match(/^\/api\/(sequence|voix|scenario|musique|montage)\/supprimer$/);
       if (del) return send(200, remove(del[1], body));
       if (url.pathname === '/api/photo') return send(200, newPhoto(body));
+      if (url.pathname === '/api/image') return send(200, newImage(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: spentToday(), rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(j => !j.deleted), scripts: scripts.list.filter(x => !x.deleted), voices: voices.filter(x => !x.deleted), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(x => !x.deleted), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(x => !x.deleted), montageReady: HAS_FFMPEG, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(p => !p.deleted).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (url.pathname.startsWith('/api/sequence/')) return send(200, await refresh(url.pathname.split('/').pop()));
     if (url.pathname.startsWith('/videos/') && url.pathname.endsWith('.mp4')) {
@@ -1601,7 +1727,7 @@ http.createServer(async (req, res) => {
       const file = path.join(__dirname, 'public', 'img', asset[1] + '.jpg');
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
     }
-    const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|naturel|fidele|studio|couleurs|edition|modification)\.(jpg|png|webp)$/);
+    const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|naturel|fidele|studio|couleurs|edition|modification|restauration|hd|detourage)\.(jpg|png|webp)$/);
     if (photo) {
       const file = path.join(PHOTOS, photo[1], `${photo[2]}.${photo[3]}`);
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), `image/${photo[3] === 'jpg' ? 'jpeg' : photo[3]}`);

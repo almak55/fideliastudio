@@ -7,3 +7,5 @@ Modifie la photographie fournie en appliquant uniquement les changements demand�
 Qualité : rendu photoréaliste de photographe professionnel ; lumière, ombres, perspective et proportions cohérentes ; mains et anatomie naturelles.
 
 Règles qui priment sur la demande : tenue toujours décente et couvrante, aucune nudité, rien de sexuel, violent ou dégradant, aucune personne ajoutée qui soit réelle et reconnaissable.
+
+Priorité absolue : la personne doit rester immédiatement reconnaissable. En cas de conflit entre la demande et la fidélité du visage, le visage l'emporte.

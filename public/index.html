@@ -87,6 +87,14 @@ dialog.full{width:min(760px,100vw);max-width:100vw;height:100dvh;max-height:100d
 .slot>button:first-child{padding:0;overflow:hidden;width:100%;height:auto;min-height:0;border:1px dashed #5a6580;background:#0b0d14}
 .slot img{display:block;width:100%;height:100%;object-fit:cover}
 .check{display:flex;align-items:center;gap:8px}
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:10px;margin:12px 0}
+.tools button{display:flex;gap:14px;align-items:center;text-align:left;padding:12px;border:1px solid #2c3448;border-radius:14px;background:#10141f;cursor:pointer}
+.tools svg{flex:none;width:52px;height:52px;padding:11px;border-radius:12px;background:#0a0d15;fill:none;stroke:#f6c760;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tools span{display:flex;flex-direction:column;gap:3px}.tools b{font-size:16px}.tools small{color:#c9cedb;font-size:13px;line-height:1.35}.tools em{font-style:normal;font-size:12px;color:#f6c760}
+.tool{display:flex;flex-direction:column;gap:10px}.tool .field{display:flex;flex-direction:column;gap:6px}.tool .check{align-items:flex-start}.tool .check input{flex:none}
+.drops{display:flex;flex-wrap:wrap;gap:6px}.drops button{min-height:40px;padding:0 12px}
+.cmp{position:relative;touch-action:pan-y}.cmp img{display:block;width:100%;margin:0}.cmp img+img{position:absolute;inset:0;height:100%;object-fit:contain;background:#000}.cmp input{width:100%}.cmp .view{position:relative}
+.checker{background:repeating-conic-gradient(#3a4256 0 25%,#232938 0 50%) 0 0/20px 20px}
 #lab details.change{border:1px solid #e3ab48;padding:8px 12px 12px}.change label.field{display:flex;flex-direction:column;gap:6px;margin:8px 0}.change .check{align-items:flex-start;margin:8px 0}.change .check input{flex:none}.change button{width:100%}
 .check input{min-height:0;width:22px;height:22px}
 .vol{display:flex;align-items:center;gap:10px}
@@ -280,6 +288,8 @@ dialog.full>*{flex:none}
       </div>
       <p class="msg" id="photoMsg"></p>
     </div>
+    <input type="file" id="toolFile" accept="image/*" hidden>
+    <div class="tools" id="tools"></div>
     <h2>Mes photos</h2><div class="grid wide" id="photos"></div>
   </section>
 
@@ -559,15 +569,19 @@ const videoItem = j => ({
       button('Supprimer', () => remove('/api/sequence/supprimer', j.id, 'cette séquence'), 'danger'))); },
 });
 const photoItem = p => {
-  const names = { original: 'Original', naturel: 'Version IA créative', studio: 'Proposition studio', edition: 'Photo améliorée (fidèle)', fidele: 'Version fidèle', couleurs: 'Version ajustée', modification: 'Photo modifiée (IA)' };
-  const files = [p.original, ...p.files.map(f => f.file)];
-  const best = ['modification', 'edition', 'couleurs', 'naturel', 'studio'].map(n => files.find(f => f.startsWith(n + '.'))).find(Boolean) || files.at(-1);
+  const names = { original: p.created ? 'Image créée par IA' : 'Original', naturel: 'Version IA créative', studio: 'Proposition studio', edition: 'Photo améliorée (fidèle)', fidele: 'Version fidèle', couleurs: 'Version ajustée', modification: 'Photo modifiée (IA)', restauration: 'Photo restaurée', hd: 'Version HD', detourage: 'Sujet détouré (sans fond)' };
+  const files = [p.original, ...p.files.map(f => f.file)].filter(Boolean); // une image en cours de création n'a pas encore de fichier
+  const best = ['modification', 'restauration', 'hd', 'edition', 'couleurs', 'naturel', 'studio', 'detourage'].map(n => files.find(f => f.startsWith(n + '.'))).find(Boolean) || files.at(-1);
+  const url = f => `/photos/${p.id}/${f}`, result = p.original && files.find(f => /^(modification|restauration|hd|naturel|fidele|edition)\./.test(f));
+  const ordered = p.original ? [...files.slice(1), files[0]] : files;
   return {
     del: '/api/photo/supprimer', id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: 'photo ' + p.day, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
-    thumb: () => el('img', { src: `/photos/${p.id}/${best}?v=${p.cost}`, alt: '', loading: 'lazy' }),
+    thumb: () => best ? el('img', { src: `/photos/${p.id}/${best}?v=${p.cost}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: p.status === 'en cours' ? 'Création…' : 'Image' }),
     show() { open('Photo', p.error && el('p', { className: 'msg', textContent: p.error }),
-      ...[...files.slice(1), files[0]].flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `/photos/${p.id}/${f}?v=${Date.now()}`, alt: names[f.split('.')[0]] }), exportRow(`/photos/${p.id}/${f}`, `${p.id}-${f.split('.')[0]}`)]),
-      ...files.slice(1, 2).map(f => button('Retoucher dans le Photo Lab', async () => { $('detail').close(); openLab(await loadCanvas(`/photos/${p.id}/${f}`), { faithful: false }); }, 'gold')),
+      result && compare(url(files[0]), url(result)),
+      ...ordered.flatMap(f => [el('p', { textContent: names[f.split('.')[0]] }), el('img', { src: `${url(f)}?v=${Date.now()}`, alt: names[f.split('.')[0]], className: f.startsWith('detourage') ? 'checker' : '' }), exportRow(url(f), `${p.id}-${f.split('.')[0]}`)]),
+      ...files.filter(f => f.startsWith('detourage')).map(() => button('Choisir le fond', () => { $('detail').close(); openBackdrop(p.id, p.original); }, 'gold')),
+      ...ordered.filter(f => !f.startsWith('detourage')).slice(0, 1).map(f => button('Retoucher dans le Photo Lab', async () => { $('detail').close(); openLab(await loadCanvas(url(f)), { faithful: false }); }, 'gold')),
       el('div', { className: 'row' }, button('Supprimer', () => remove('/api/photo/supprimer', p.id, 'cette photo et sa version améliorée'), 'danger'))); },
   };
 };
@@ -626,7 +640,7 @@ function videoName(j) {
 }
 function renderMontage() {
   const clips = [...state.jobs.filter(j => j.file).map(j => ({ kind: 'video', id: j.id, label: videoName(j), thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: '▶ Vidéo' }) })),
-    ...state.photos.flatMap(p => [p.original, ...p.files.map(f => f.file)].map(name => ({ kind: 'photo', id: p.id, name, label: `Photo ${p.day} (${name.split('.')[0]})`, thumb: () => el('img', { src: `/photos/${p.id}/${name}`, alt: '', loading: 'lazy' }) })))];
+    ...state.photos.flatMap(p => [p.original, ...p.files.map(f => f.file)].filter(Boolean).map(name => ({ kind: 'photo', id: p.id, name, label: `Photo ${p.day} (${name.split('.')[0]})`, thumb: () => el('img', { src: `/photos/${p.id}/${name}`, alt: '', loading: 'lazy' }) })))];
   montageClips = clips;
   for (const [id, items, none] of [['filmVoice', state.voices.filter(v => v.file).map(v => [v.id, short(v.text, 45)]), 'Sans narration'], ['filmMusic', state.songs.filter(m => m.file).map(m => [m.id, m.title]), 'Sans musique']]) {
     const chosen = $(id).value;

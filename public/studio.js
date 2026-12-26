@@ -174,12 +174,12 @@ function openLab(source, { settings = {}, mode = 'auto', faithful: start = true 
   lab.showModal(); lab.scrollTop = 0; redraw();
 }
 
-async function openPhotoFile(file, options) {
+async function openPhotoFile(file, options, use = openLab) {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, 3840 / Math.max(bmp.width, bmp.height));
   const cv = canvas(bmp.width * k, bmp.height * k); // redessiner retire les métadonnées, dont la position GPS
   cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-  openLab(cv, options);
+  use(cv, options);
 }
 
 // ---------- Caméra Pro ----------
@@ -376,6 +376,154 @@ function tiff(cv) {
   return new Blob([buffer], { type: 'image/tiff' });
 }
 
+// ---------- les six fonctions du Studio Photo ----------
+const TOOLS = [
+  ['image', 'Text to Image', 'Générer une image à partir d’une description : style, résolution et format au choix.', 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01'],
+  ['retouche', 'Photo Retouch', 'Corriger les imperfections, changer les vêtements, modifier un décor, améliorer.', 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4'],
+  ['restauration', 'Photo Restoration', 'Restaurer les anciennes photos : déchirures, netteté, couleurs, contraste.', 'M4 12a8 8 0 1 0 3-6M4 4v4h4M12 8v4l3 2'],
+  ['identite', 'Identity Preservation', 'Conserver au mieux les traits du visage pendant les modifications.', 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 10h.01M15 10h.01M9 15c2 1.5 4 1.5 6 0'],
+  ['fond', 'Background Studio', 'Supprimer ou remplacer les arrière-plans, créer des décors professionnels.', 'M4 4h16v16H4zM12 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM7 20c1-4 9-4 10 0'],
+  ['hd', 'HD Enhance', 'Agrandir les images, réduire le bruit et améliorer les détails.', 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'],
+];
+const DECORS = { 'Studio gris': 'fond de studio photo gris clair uni, éclairage professionnel doux', 'Bureau': 'bureau moderne et lumineux, arrière-plan légèrement flou', 'Bibliothèque': 'bibliothèque élégante aux boiseries chaudes, arrière-plan légèrement flou',
+  'Terrasse': 'terrasse au coucher du soleil, lumière dorée, arrière-plan légèrement flou', 'Conférence': 'salle de conférence sobre et professionnelle, arrière-plan légèrement flou' };
+const money = v => v ? `Coût : ${v.toFixed(2)} $ au maximum` : '';
+
+function compare(before, after) { // avant / après : le curseur découvre le résultat
+  const top = el('img', { src: `${after}?v=${Date.now()}`, alt: 'Après' });
+  const range = el('input', { type: 'range', min: 0, max: 100, value: 50, ariaLabel: 'Comparer avant et après' });
+  range.oninput = () => { top.style.clipPath = `inset(0 0 0 ${range.value}%)`; };
+  range.oninput();
+  return el('div', { className: 'cmp' }, el('p', { textContent: 'Comparer : avant à gauche, après à droite' }), el('div', { className: 'view' }, el('img', { src: before, alt: 'Avant' }), top), range);
+}
+
+const field = (label, control) => el('label', { className: 'field' }, el('span', { textContent: label }), control);
+const pick = (choices, value) => { const node = el('select', {}, ...Object.entries(choices).map(([v, textContent]) => el('option', { value: v, textContent }))); if (value) node.value = value; return node; };
+const tick = (text, checked = true) => { const input = el('input', { type: 'checkbox', checked }); return { input, row: el('label', { className: 'check' }, input, el('span', { textContent: text })) }; };
+
+function panel(title, ...content) {
+  const lab = $('lab');
+  lab.replaceChildren(el('div', { className: 'row' }, el('h2', { textContent: title, style: 'flex:1;margin:0' }), button('Fermer', () => lab.close())), el('div', { className: 'tool' }, ...content.filter(Boolean)));
+  if (!lab.open) lab.showModal();
+  lab.scrollTop = 0;
+}
+
+// un bouton d'envoi qui affiche l'erreur sur place et empêche le double envoi
+function sender(label, msg, job, then = async () => { $('lab').close(); await load(); go('photo'); }) {
+  const b = button(label, async () => {
+    b.disabled = true; msg.textContent = 'Envoi en cours…';
+    try { await then(await job()); } catch (e) { msg.textContent = e.message; b.disabled = false; }
+  }, 'gold');
+  return b;
+}
+
+function openImageTool() {
+  const msg = el('p', { className: 'msg' }), price = el('p', { className: 'msg' });
+  const text = el('textarea', { rows: 5, maxLength: 3000, placeholder: 'Ex. : un marché au bord du fleuve au petit matin, femmes en pagnes colorés, brume légère' });
+  const style = pick({ photo: 'Photo réaliste', portrait: 'Portrait studio', cinema: 'Cinéma', illustration: 'Illustration', aquarelle: 'Aquarelle', huile: 'Peinture à l’huile', '3d': '3D', affiche: 'Affiche' });
+  const aspect = pick({ '1:1': 'Carré 1:1', '4:5': 'Portrait 4:5', '3:4': 'Portrait 3:4', '4:3': 'Paysage 4:3', '16:9': 'Paysage 16:9', '9:16': 'Vertical 9:16' });
+  const size = pick({ std: 'Standard', '2k': '2K', '4k': '4K' }, '2k');
+  size.onchange = () => { price.textContent = money(state.imagePrices?.[size.value]); }; size.onchange();
+  panel('Text to Image', field('Décrivez l’image', text), field('Style', style), field('Format', aspect), field('Résolution', size), price,
+    sender('Créer l’image', msg, () => api('/api/image', { prompt: text.value, style: style.value, aspect: aspect.value, resolution: size.value })), msg);
+}
+
+function openTool(kind, source) {
+  const msg = el('p', { className: 'msg' }), preview = el('div', { className: 'shot' }, develop(source, DEFAULTS, 900));
+  const photo = max => ({ image: develop(source, DEFAULTS, max).toDataURL('image/jpeg', 0.93), width: source.width, height: source.height });
+  if (kind === 'restauration') {
+    const works = Object.entries({ reparer: ['Réparer déchirures et taches', true], nettete: ['Netteté et détails', true], couleurs: ['Couleurs et contraste', true], coloriser: ['Coloriser une photo noir et blanc', false] })
+      .map(([key, [label, on]]) => ({ key, ...tick(label, on) }));
+    const output = pick({ '4k': 'Qualité 4K', '2k': 'Qualité 2K (moins chère)' }, '2k'), price = el('p', { className: 'msg' });
+    output.onchange = () => { price.textContent = money(state.photoSimulation ? 0 : output.value === '4k' ? state.photoPrice : state.photoPrice2k); }; output.onchange();
+    return panel('Photo Restoration', preview, ...works.map(w => w.row), field('Sortie', output), price,
+      el('p', { className: 'msg', textContent: 'Les parties détruites sont reconstituées par l’IA : vérifiez les visages.' }),
+      sender('Restaurer la photo', msg, () => api('/api/photo', { ...photo(2560), tool: 'restauration', quality: output.value, options: works.filter(w => w.input.checked).map(w => w.key) })), msg);
+  }
+  if (kind === 'hd') {
+    const factor = pick({ 2: '2 fois plus grande', 4: '4 fois plus grande' }), noise = tick('Réduire le bruit et les défauts de compression');
+    return panel('HD Enhance', preview, field('Agrandissement', factor), noise.row,
+      el('p', { className: 'msg', textContent: `Photo actuelle : ${source.width} × ${source.height}. Les visages ne sont pas redessinés.` }),
+      el('p', { className: 'msg', textContent: money(state.hdPrice) }),
+      sender('Agrandir et améliorer', msg, () => api('/api/photo', { image: develop(source, DEFAULTS, 3840).toDataURL('image/jpeg', 0.95), tool: 'hd', factor: Number(factor.value), denoise: noise.input.checked })), msg);
+  }
+  // arrière-plan : détourage fidèle, ou décor créé par l'IA
+  const decor = el('textarea', { rows: 3, maxLength: 600, placeholder: 'Décrivez le décor voulu…' }), agreed = tick('Les personnes de la photo sont majeures et d’accord.', false);
+  const output = pick({ '4k': 'Qualité 4K', '2k': 'Qualité 2K (moins chère)' }, '2k'), price = el('p', { className: 'msg' }), other = el('p', { className: 'msg' });
+  output.onchange = () => { price.textContent = money(state.photoSimulation ? 0 : output.value === '4k' ? state.photoPrice : state.photoPrice2k); }; output.onchange();
+  panel('Background Studio', preview,
+    el('b', { textContent: 'Supprimer le fond (la personne reste intacte)' }), el('p', { className: 'msg', textContent: state.cutPrice ? 'Environ 0,01 $. Vous choisissez ensuite le nouveau fond, gratuitement.' : '' }),
+    sender('Détourer la photo', msg, () => api('/api/photo', { ...photo(2560), tool: 'detourage' }), async job => {
+      await load();
+      let done = job;
+      while (done?.status === 'en cours' && $('lab').open && msg.isConnected) {
+        msg.textContent = 'Détourage en cours…'; await sleep(2000);
+        done = (await api('/api/etat')).photos.find(p => p.id === job.id);
+      }
+      if (!$('lab').open || !msg.isConnected) return;
+      if (done?.status !== 'prêt') throw new Error(done?.error || 'Le détourage a échoué.');
+      await load(); await openBackdrop(done.id, done.original);
+    }), msg,
+    el('b', { textContent: 'Ou créer un décor avec l’IA' }),
+    el('div', { className: 'drops' }, ...Object.entries(DECORS).map(([name, text]) => button(name, () => { decor.value = text; }))),
+    field('Décor', decor), agreed.row, field('Sortie', output), price,
+    sender('Créer le décor', other, () => api('/api/photo', { ...photo(2560), edit: { decor: decor.value }, consent: agreed.input.checked, quality: output.value })), other);
+}
+
+// fonds gratuits, composés dans le téléphone derrière le sujet détouré : ses pixels ne changent pas
+async function openBackdrop(id, original) {
+  const cut = await loadCanvas(`/photos/${id}/detourage.png`), before = original ? await loadCanvas(`/photos/${id}/${original}`) : null;
+  const view = el('div', { className: 'shot' }), msg = el('p', { className: 'msg' });
+  let paint = '#ffffff', out;
+  const draw = () => {
+    out = canvas(cut.width, cut.height);
+    const c = out.getContext('2d'), w = out.width, h = out.height;
+    const cover = (img, blur) => { const k = Math.max(w / img.width, h / img.height) * (blur ? 1.08 : 1); c.filter = blur ? `blur(${Math.round(w / 90)}px)` : 'none'; c.drawImage(img, (w - img.width * k) / 2, (h - img.height * k) / 2, img.width * k, img.height * k); c.filter = 'none'; };
+    if (paint === 'studio') {
+      const g = c.createRadialGradient(w / 2, h * 0.4, 0, w / 2, h * 0.4, Math.hypot(w, h) * 0.7);
+      g.addColorStop(0, '#e9ebef'); g.addColorStop(1, '#8b909b'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    } else if (paint === 'flou') cover(before, true);
+    else if (typeof paint === 'string') { c.fillStyle = paint; c.fillRect(0, 0, w, h); }
+    else cover(paint);
+    c.drawImage(cut, 0, 0);
+    const shown = canvas(w, h); shown.getContext('2d').drawImage(out, 0, 0); view.replaceChildren(shown);
+  };
+  const choose = value => { paint = value; draw(); };
+  const color = el('input', { type: 'color', value: '#1d3557', oninput: () => choose(color.value) });
+  const mine = el('input', { type: 'file', accept: 'image/*', onchange: async () => {
+    const f = mine.files[0];
+    if (f) try { choose(await createImageBitmap(f, { imageOrientation: 'from-image' })); } catch { msg.textContent = 'Image illisible.'; }
+  } });
+  panel('Choisir le fond', view,
+    el('div', { className: 'drops' }, ...Object.entries({ Blanc: '#ffffff', 'Studio gris': 'studio', Anthracite: '#23262d', 'Bleu nuit': '#101c3a', ...(before ? { 'Décor flouté': 'flou' } : {}) }).map(([name, value]) => button(name, () => choose(value)))),
+    field('Couleur libre', color), field('Ou mon image de fond', mine),
+    el('p', { className: 'msg', textContent: 'Pour un fond transparent, exportez le sujet détouré en PNG depuis « Mes photos ».' }),
+    sender('Enregistrer la photo (gratuit)', msg, () => api('/api/photo', { image: out.toDataURL('image/jpeg', 0.93), original: before && develop(before, DEFAULTS, 1600).toDataURL('image/jpeg', 0.9), width: out.width, height: out.height, local: true })), msg);
+  draw();
+}
+
+let wanted = 'retouche';
+$('tools').replaceChildren(...TOOLS.map(([key, title, text, path], i) => {
+  const b = el('button', { type: 'button', onclick: () => {
+    if (!state) return;
+    if (key === 'image') return openImageTool();
+    wanted = key; $('toolFile').click();
+  } });
+  b.dataset.tool = key;
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+  b.append(el('span', {}, el('b', { textContent: `0${i + 1}. ${title}` }), el('small', { textContent: text }), key === 'identite' && el('em', { textContent: 'Toujours activée pendant les modifications' }) || ''));
+  return b;
+}));
+$('toolFile').onchange = async () => {
+  const f = $('toolFile').files[0]; $('toolFile').value = '';
+  if (!f || !state) return;
+  $('photoMsg').textContent = '';
+  try {
+    if (wanted === 'retouche' || wanted === 'identite') await openPhotoFile(f, { faithful: false });
+    else await openPhotoFile(f, {}, cv => openTool(wanted, cv));
+  } catch { $('photoMsg').textContent = 'Photo illisible.'; }
+};
+
 async function loadCanvas(url) {
   const bmp = await createImageBitmap(await (await fetch(url)).blob());
   const cv = canvas(bmp.width, bmp.height);
@@ -386,6 +534,8 @@ async function loadCanvas(url) {
 function exportRow(url, name) {
   const format = el('select', { ariaLabel: 'Format' }, ...['JPEG', 'PNG', 'WebP', 'TIFF'].map(f => el('option', { textContent: f })));
   return el('div', { className: 'row' }, format, button('Exporter', async () => {
+    // déjà au bon format : on télécharge le fichier tel quel (pleine taille, même très grande)
+    if (url.split('.').pop() === format.value.toLowerCase().replace('jpeg', 'jpg')) { const a = el('a', { href: url, download: `${name}.${url.split('.').pop()}` }); document.body.append(a); a.click(); a.remove(); return; }
     const cv = await loadCanvas(url);
     const blob = format.value === 'TIFF' ? tiff(cv) : await new Promise(ok => cv.toBlob(ok, `image/${format.value.toLowerCase()}`, 0.95));
     const ext = blob.type.split('/')[1].replace('jpeg', 'jpg'); // certains navigateurs ne savent pas écrire le WebP
