@@ -212,6 +212,7 @@ dialog.full>*{flex:none}
 .agent-wait{color:#ffe9a8}
 #agentForm{position:sticky;bottom:0;z-index:3;padding:12px;gap:8px}#agentInput{width:100%;box-sizing:border-box;font:inherit;resize:vertical}#agentThumb{height:64px;border-radius:8px}
 #agentForm .msg:empty{display:none}.agent-clip{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #3a4256;border-radius:10px;cursor:pointer;position:relative}.agent-clip input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.rewrite input{flex:1 1 220px;min-width:0;min-height:44px;font:inherit;padding:0 12px}#sRewriteMsg:empty{display:none}
 </style></head><body>
 <aside>
   <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
@@ -274,6 +275,12 @@ dialog.full>*{flex:none}
     <h1>Scénario IA</h1>
     <div class="panel">
       <textarea id="subject" rows="9" maxlength="8000" placeholder="Le thème et toutes vos précisions : sujet, personnages, lieux, époque, ton, déroulement, message final, dialogues éventuels…" aria-label="Thème et précisions"></textarea>
+      <div class="row rewrite">
+        <input id="sChange" maxlength="1000" placeholder="Que voulez-vous changer ? (facultatif)" aria-label="Modification demandée">
+        <button type="button" id="sRewrite">✨ Réécrire le prompt</button>
+        <button type="button" id="sUndo" hidden>Revenir au texte précédent</button>
+      </div>
+      <p class="msg" id="sRewriteMsg" role="status"></p>
       <div class="row">
         <label class="field">Type de vidéo <select id="type" aria-label="Type"><option value="documentaire">Documentaire</option><option value="film">Film</option><option value="serie">Série</option><option value="reportage">Reportage</option><option value="publicite">Spot publicitaire</option><option value="dessin">Dessin animé</option><option value="evenement">Événement</option><option value="scenario">Scénario libre</option></select></label>
         <label class="field">Durée totale <select id="scenes" aria-label="Durée totale"><option value="3">30 s (3 séquences)</option><option value="6" selected>1 min (6 séquences)</option><option value="12">2 min (12 séquences)</option><option value="18">3 min (18 séquences)</option><option value="30">5 min (30 séquences)</option></select></label>

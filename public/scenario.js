@@ -12,6 +12,41 @@
   try { $('subject').value ||= localStorage.getItem('scenario-theme') || ''; } catch {}
   $('subject').addEventListener('input', () => { try { localStorage.setItem('scenario-theme', $('subject').value); } catch {} });
 
+  // réécrire le texte de départ avec les retouches, la consigne et les réglages choisis
+  let before = '';
+  const setSubject = value => { $('subject').value = value; $('subject').dispatchEvent(new Event('input', { bubbles: true })); };
+  const rewrite = data => api('/api/scenario/reecrire', data).then(r => r.text);
+  $('sChange').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('sRewrite').click(); } });
+  $('sRewrite').onclick = async () => {
+    const note = $('sRewriteMsg'), text = $('subject').value;
+    if (!text.trim()) { note.textContent = 'Écrivez d’abord votre texte.'; return; }
+    $('sRewrite').disabled = true; note.textContent = 'Réécriture en cours…';
+    try {
+      const next = await rewrite({ text, changes: $('sChange').value, kind: 'sujet', type: $('type').value, scenes: Number($('scenes').value), aspect: $('sAspect').value });
+      if ($('subject').value !== text) note.textContent = 'Le texte a changé entre-temps : relancez la réécriture.';
+      else { before = text; setSubject(next); $('sChange').value = ''; $('sUndo').hidden = false; note.textContent = 'Nouveau prompt prêt. Relisez-le, puis générez le scénario.'; }
+    } catch (e) { note.textContent = e.message; }
+    $('sRewrite').disabled = false;
+  };
+  $('sUndo').onclick = () => { setSubject(before); $('sUndo').hidden = true; $('sRewriteMsg').textContent = 'Texte précédent rétabli.'; };
+  const previous = new Map(); // ancien prompt d'une séquence, pour pouvoir y revenir
+  function sceneRewrite(id, i, prompt) {
+    const change = el('input', { maxLength: 1000, placeholder: 'Que voulez-vous changer ? (facultatif)' });
+    change.setAttribute('aria-label', `Modification de la séquence ${i + 1}`);
+    const key = `${id}:${i}`;
+    const act = button('✨ Réécrire ce prompt', async () => {
+      const text = prompt.value;
+      act.disabled = true; act.textContent = 'Réécriture…';
+      try {
+        const next = await rewrite({ text, changes: change.value, kind: 'sequence' });
+        previous.set(key, text); await patchScene(id, i, { prompt: next }); showScript(id);
+      } catch (e) { alert(e.message); act.disabled = false; act.textContent = '✨ Réécrire ce prompt'; }
+    });
+    return el('div', { className: 'row rewrite' }, change, act, previous.has(key) && button('Revenir au précédent', async () => {
+      try { await patchScene(id, i, { prompt: previous.get(key) }); previous.delete(key); showScript(id); } catch (e) { alert(e.message); }
+    }));
+  }
+
   const videoCost = s => 10 * state.rates[s.resolution] + state.imageFee;
   const estimate = () => {
     if (!state) return;
@@ -205,7 +240,7 @@
         prompt.onchange = () => patchScene(id, i, { prompt: prompt.value }).catch(e => alert(e.message));
         const job = videoOf(x), one = (label, fn) => button(label, async e => { const b = e.target; b.disabled = true; b.textContent = 'Patientez…'; try { await fn(); showScript(id); } catch (err) { alert(err.message); b.disabled = false; b.textContent = label; } });
         return el('div', { className: 'panel', style: 'margin-top:10px' },
-          el('b', { textContent: `${i + 1}. ${x.title} (${i * 10}–${i * 10 + 10} s)` }), el('div', { textContent: x.narration }), prompt,
+          el('b', { textContent: `${i + 1}. ${x.title} (${i * 10}–${i * 10 + 10} s)` }), el('div', { textContent: x.narration }), prompt, x.prompt && sceneRewrite(id, i, prompt),
           x.image && el('img', { src: x.image, alt: `Image de la séquence ${i + 1}`, loading: 'lazy' }),
           el('div', { className: 'row' }, button('🖼️ Ma galerie', () => pickImage(id, i)),
             x.prompt && one(x.image ? '✨ Refaire l’image' : '✨ Créer l’image', async () => { if (confirm(`Créer l’image pour environ ${prix(state.imagePrice, 2)} au maximum ?`)) await makeImage(id, i); }),

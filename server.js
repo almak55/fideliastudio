@@ -529,6 +529,21 @@ async function writeScript({ subject, type, scenes, aspect = '16:9', look = 'doc
   scripts.list.unshift(item); scripts.save(); return item;
 }
 
+// réécrit un prompt en tenant compte des retouches faites à la main, de la consigne et des réglages de l'écran
+async function rewritePrompt({ text, changes, kind, type, scenes, aspect }) {
+  const sequence = kind === 'sequence';
+  text = String(text || '').trim().slice(0, sequence ? 3000 : 8000); changes = String(changes || '').trim().slice(0, 1000);
+  if (!text) throw fail('Écrivez d’abord votre texte.');
+  const count = Number(scenes);
+  const settings = sequence ? 'Une séquence de 10 secondes.'
+    : [Object.hasOwn(TYPES, type) && `Type : ${TYPES[type]}.`, Number.isInteger(count) && count >= 2 && count <= 30 && `Durée totale : ${count * 10} secondes.`, knownAspect(aspect) && `Format : ${aspect}.`].filter(Boolean).join(' ');
+  const out = await lyricText([
+    { role: 'system', content: `Tu réécris un prompt de création vidéo${sequence ? ' pour une seule séquence' : ''}. Le texte fourni contient les dernières retouches faites à la main par son auteur : elles priment. Applique ensuite la demande de modification, s’il y en a une. Harmonise le tout : supprime les contradictions et les répétitions, et recale le minutage, la durée et le format sur les réglages indiqués. Garde la même langue, les mêmes rubriques et tout ce qui n’est pas à changer. N’invente ni nom, ni prix, ni slogan, ni date. ${sequence ? '300 mots au plus.' : '600 mots au plus.'} Réponds uniquement avec le nouveau prompt, sans introduction, sans guillemets ni markdown.` },
+    { role: 'user', content: `Réglages : ${settings || 'libres'}\n\nTexte actuel :\n${text}\n\nModification demandée : ${changes || 'aucune, améliore et harmonise le texte'}` },
+  ]);
+  return { text: out.slice(0, sequence ? 3000 : 8000) };
+}
+
 const findScript = id => scripts.list.find(x => x.id === id && !x.deleted && comptes.mine(x)) || (() => { throw fail('Scénario inconnu.', 404); })();
 
 async function detailScript({ id }) {
@@ -1681,7 +1696,7 @@ const maintenancePage = message => `<!doctype html><html lang="fr"><head><meta c
 // un fichier n'est servi qu'à son propriétaire
 const owns = (list, test) => !comptes.enabled || list.some(x => !x.deleted && test(x) && comptes.mine(x));
 const named = name => x => x.file === name || x.poster === name;
-const TEXT_ROUTES = new Set(['/api/enrichir', '/api/scenario', '/api/scenario/detail', '/api/paroles', '/api/soustitres/traduire', '/api/clip/analyse', '/api/series/dialogue']);
+const TEXT_ROUTES = new Set(['/api/enrichir', '/api/scenario', '/api/scenario/reecrire', '/api/scenario/detail', '/api/paroles', '/api/soustitres/traduire', '/api/clip/analyse', '/api/series/dialogue']);
 
 http.createServer(async (req, res) => {
   const send = (status, data, type = 'application/json') => {
@@ -1759,6 +1774,7 @@ async function serve(req, res, send) {
       if (url.pathname === '/api/scenario') return send(200, await writeScript(body));
       if (url.pathname === '/api/scenario/detail') return send(200, await detailScript(body));
       if (url.pathname === '/api/scenario/sequence') return send(200, updateScene(body));
+      if (url.pathname === '/api/scenario/reecrire') return send(200, await rewritePrompt(body));
       if (url.pathname === '/api/voix') return send(200, await speak(body));
       if (url.pathname === '/api/voix/importer') return send(200, await importVoice(body));
       if (url.pathname === '/api/voix/cloner') return send(200, await cloneVoice(body));
