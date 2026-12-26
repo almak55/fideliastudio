@@ -443,7 +443,7 @@ function openTool(kind, source) {
   if (kind === 'hd') {
     const factor = pick({ 2: '2 fois plus grande', 4: '4 fois plus grande' }), noise = tick('Réduire le bruit et les défauts de compression');
     return panel('HD Enhance', preview, field('Agrandissement', factor), noise.row,
-      el('p', { className: 'msg', textContent: `Photo actuelle : ${source.width} × ${source.height}. Les visages ne sont pas redessinés.` }),
+      el('p', { className: 'msg', textContent: `Photo actuelle : ${source.width} × ${source.height}. Moteur fidèle à l’original ; vérifiez tout de même les visages.` }),
       el('p', { className: 'msg', textContent: money(state.hdPrice) }),
       sender('Agrandir et améliorer', msg, () => api('/api/photo', { image: develop(source, DEFAULTS, 3840).toDataURL('image/jpeg', 0.95), tool: 'hd', factor: Number(factor.value), denoise: noise.input.checked })), msg);
   }
