@@ -3,7 +3,8 @@
 'use strict';
 (() => {
   const VOICE_NAMES = { rex: 'Rex · homme, assuré', leo: 'Leo · homme, autoritaire', ara: 'Ara · femme, chaleureuse', eve: 'Eve · femme, énergique', sal: 'Sal · neutre, posée' };
-  let current = '', draft = null, cast = new Set(), script = null, scene = null, episodeFor = '';
+  let current = '', draft = null, cast = new Set(), used = new Set(), script = null, scene = null, episodeFor = '';
+  let extra = { name: '', description: '', photo: '' }; // photo de référence en cours d'ajout
 
   const series = () => state?.series || [];
   const chosen = () => series().find(s => s.id === current);
@@ -112,7 +113,7 @@
     $('serieList').replaceChildren(
       ...series().map(s => {
         const b = button(s.title, () => {
-          current = s.id; draft = null; script = null; episodeFor = ''; scene = null;
+          current = s.id; draft = null; script = null; episodeFor = ''; scene = null; used = new Set(); extra = { name: '', description: '', photo: '' };
           cast = new Set(s.characters.slice(0, 3).map(c => c.id));
           drawForm(); drawEpisode(); drawChips(); drawEpisodes();
         }, `chip${s.id === current && !draft ? ' gold' : ''}`);
@@ -126,13 +127,14 @@
   const settings = { duration: '15', resolution: '720p', subject: '' };
   const limit = () => state.seriesInfo.limits[settings.duration];
   const unit = () => (chosen()?.kind === 'film' ? 'séquence' : 'épisode');
-  const price = () => Number(settings.duration) * state.seriesInfo.rates[settings.resolution] + (cast.size + (scene ? 1 : 0)) * state.seriesInfo.imageFee;
+  const price = () => Number(settings.duration) * state.seriesInfo.rates[settings.resolution] + (cast.size + used.size + (scene ? 1 : 0)) * state.seriesInfo.imageFee;
 
   function drawScript() {
     const box = $('scriptBox');
     if (!box) return;
     if (!script) return box.replaceChildren();
     const people = chosen().characters.filter(c => cast.has(c.id));
+    if (!people.length) script.lines = [];
     const names = Object.fromEntries(people.map(c => [c.id, c.name]));
     const counter = el('small', { id: 'wordCount' });
     const count = () => {
@@ -141,7 +143,7 @@
       counter.className = total > limit().words || script.lines.length > limit().lines ? 'msg' : '';
     };
     const make = button(`2. Générer la vidéo · ${prix(price(), 2)}`, () => run(make, 'episodeMsg', async () => {
-      await api('/api/series/episode', { id: current, cast: [...cast], subject: settings.subject, duration: Number(settings.duration), resolution: settings.resolution, scene, ...script });
+      await api('/api/series/episode', { id: current, cast: [...cast], elements: [...used], subject: settings.subject, duration: Number(settings.duration), resolution: settings.resolution, scene, ...script });
       await load();
       return 'Vidéo en cours de création : elle apparaîtra ci-dessous dans quelques minutes.';
     }), 'gold');
@@ -151,14 +153,14 @@
       input(script, 'decor', 'Décor', { rows: 2, maxLength: 300 }),
       input(script, 'action', 'Actions et mimiques', { rows: 4, maxLength: 400 }),
       input(script, 'camera', 'Caméra', { maxLength: 200 }),
-      ...script.lines.map((line, i) => {
-        if (!names[line.who]) line.who = people[0].id;
+      ...(people.length ? script.lines : []).map((line, i) => {
+        if (!names[line.who]) line.who = people[0]?.id;
         const text = el('textarea', { rows: 2, maxLength: 200, value: line.text, oninput: () => { line.text = text.value; count(); } });
         text.setAttribute('aria-label', `Réplique ${i + 1}`);
         return el('div', { className: 'singer' }, select(line, 'who', `Qui parle (${i + 1})`, names), text,
           button('Retirer cette réplique', () => { script.lines.splice(i, 1); drawScript(); }, 'danger'));
       }),
-      script.lines.length < limit().lines && button('Ajouter une réplique', () => { script.lines.push({ who: people[0].id, text: '' }); drawScript(); }),
+      people.length > 0 && script.lines.length < limit().lines && button('Ajouter une réplique', () => { script.lines.push({ who: people[0].id, text: '' }); drawScript(); }),
       counter, make);
     count();
   }
@@ -168,19 +170,18 @@
     box.hidden = !s || !!draft;
     if (box.hidden) return box.replaceChildren();
     episodeFor = s.id;
-    const write = button('1. Écrire le dialogue', () => run(write, 'episodeMsg', async () => {
-      script = await api('/api/series/dialogue', { id: current, cast: [...cast], subject: settings.subject, duration: Number(settings.duration) });
+    const write = button('1. Écrire le script', () => run(write, 'episodeMsg', async () => {
+      script = await api('/api/series/dialogue', { id: current, cast: [...cast], elements: [...used], subject: settings.subject, duration: Number(settings.duration) });
       drawScript();
       return 'Relisez et corrigez le script, puis générez.';
     }), 'gold');
-    const manual = button('Écrire moi-même les répliques', () => {
+    const manual = button('Écrire le script moi-même', () => {
       const first = s.characters.find(c => cast.has(c.id));
-      if (!first) return void ($('episodeMsg').textContent = 'Choisissez d’abord les personnages.');
-      script = { decor: s.setting || '', action: '', camera: '', lines: [{ who: first.id, text: '' }] };
+      script = { decor: s.setting || '', action: settings.subject, camera: '', lines: first ? [{ who: first.id, text: '' }] : [] };
       drawScript();
     });
-    const subject = input(settings, 'subject', 'Sujet du dialogue', { rows: 4, maxLength: 1500,
-      placeholder: 'Ex. Paul invite Vanessa à dîner au restaurant. Vanessa hésite, mais l’insistance de Paul finit par payer : elle accepte.' });
+    const subject = input(settings, 'subject', 'Ce qui se passe (actions et dialogue)', { rows: 4, maxLength: 1500,
+      placeholder: 'Ex. Paul sort de chez lui, monte dans la voiture et démarre. Ou : Paul invite Vanessa à dîner, elle hésite puis accepte.' });
     const preview = el('img', { alt: '', src: scene || '' });
     preview.hidden = !scene;
     box.replaceChildren(
@@ -195,12 +196,13 @@
         };
         return el('label', { className: 'chip' }, tick, el('img', { alt: '', src: `/series/${s.id}/${c.photo}`, className: 'face' }), el('span', { textContent: c.name }));
       })),
+      referencePhotos(s),
+      photoInput('Photo de départ de la vidéo (facultative)', data => { scene = data; preview.src = data; preview.hidden = false; drawScript(); }, 'episodeMsg'),
+      preview,
       subject,
       el('div', { className: 'fields' },
         select(settings, 'duration', 'Durée', { 15: '15 secondes', 10: '10 secondes' }, drawScript),
         select(settings, 'resolution', 'Qualité', { '720p': '720p (HD)', '480p': '480p (essai moins cher)' }, drawScript)),
-      photoInput('Photo de départ de la vidéo (facultative)', data => { scene = data; preview.src = data; preview.hidden = false; drawScript(); }, 'episodeMsg'),
-      preview,
       write, manual,
       el('div', { id: 'scriptBox', className: 'tool' }),
       el('p', { className: 'msg', id: 'episodeMsg' }),
@@ -210,6 +212,51 @@
         catch (e) { $('episodeMsg').textContent = e.message; }
       }, 'danger'));
     drawScript();
+  }
+
+  // voiture, maison, objet… : importés ou créés par l'IA, gardés dans le projet
+  function referencePhotos(s) {
+    const list = el('div', { className: 'chips' }, ...(s.elements || []).map(e => {
+      const tick = el('input', { type: 'checkbox', checked: used.has(e.id) });
+      tick.onchange = () => {
+        if (tick.checked && used.size >= 4) { tick.checked = false; $('elementMsg').textContent = 'Quatre photos de référence au plus par vidéo.'; return; }
+        used[tick.checked ? 'add' : 'delete'](e.id); drawScript();
+      };
+      const remove = button('✕', async () => {
+        if (!confirm(`Retirer la photo « ${e.name} » du projet ?`)) return;
+        try { await api('/api/series/element/supprimer', { id: s.id, element: e.id }); used.delete(e.id); await load(); drawEpisode(); }
+        catch (err) { $('elementMsg').textContent = err.message; }
+      }, 'danger');
+      remove.setAttribute('aria-label', `Retirer ${e.name}`);
+      return el('span', { className: 'chip element' }, el('label', { className: 'check' }, tick, el('img', { alt: '', src: `/series/${s.id}/${e.photo}`, className: 'face' }), el('span', { textContent: e.name })), remove);
+    }));
+    const preview = el('img', { alt: '', src: extra.photo });
+    preview.hidden = !extra.photo;
+    const show = data => { extra.photo = data; preview.src = data; preview.hidden = false; };
+    const create = state.imagePrice > 0 && button(`✨ Créer l’image par IA · ${prix(state.imagePrice, 2)}`, () => run(create, 'elementMsg', async () => {
+      const text = [extra.name, extra.description].filter(Boolean).join(' : ');
+      if (!text) return 'Donnez d’abord un nom et une description.';
+      const made = await api('/api/image-video', { prompt: `${text}. Vu en entier, sans personne.`, aspect: s.aspect, look: s.look });
+      show(await smallPhoto(await (await fetch(made.url)).blob()));
+      return 'Image créée. Ajoutez-la au projet si elle vous convient.';
+    }));
+    const add = button('Ajouter au projet', () => run(add, 'elementMsg', async () => {
+      const made = await api('/api/series/element', { id: s.id, ...extra });
+      if (used.size < 4) used.add(made.id);
+      extra = { name: '', description: '', photo: '' };
+      await load(); drawEpisode();
+      return '';
+    }));
+    const form = el('details', { className: 'box', open: !!(extra.name || extra.photo) },
+      el('summary', { textContent: '+ Ajouter une photo de référence' }),
+      el('div', { className: 'tool' },
+        input(extra, 'name', 'Nom', { maxLength: 40, placeholder: 'Ex. la voiture de Paul' }),
+        input(extra, 'description', 'Description', { maxLength: 150, placeholder: 'Ex. berline rouge, intérieur cuir noir' }),
+        photoInput('Importer la photo', show, 'elementMsg'),
+        create, preview, add));
+    return el('div', { className: 'tool' },
+      el('span', { textContent: 'Photos de référence : voiture, maison, objet… (4 au plus par vidéo)' }),
+      list, form, el('p', { className: 'msg', id: 'elementMsg' }));
   }
 
   function drawEpisodes() {
@@ -235,6 +282,7 @@
     if (!s) return alert('Ce projet a été supprimé.');
     current = s.id; draft = null; scene = null;
     cast = new Set(job.script.cast.filter(id => s.characters.some(c => c.id === id)));
+    used = new Set((job.script.elements || []).filter(id => (s.elements || []).some(e => e.id === id)));
     Object.assign(settings, { subject: job.script.subject, duration: String(job.duration), resolution: job.resolution });
     script = { decor: job.script.decor, action: job.script.action, camera: job.script.camera, lines: job.script.lines.map(l => ({ ...l })) };
     episodeFor = '';

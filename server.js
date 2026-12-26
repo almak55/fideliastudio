@@ -1729,6 +1729,8 @@ async function serve(req, res, send) {
       if (url.pathname === '/api/series/dialogue') return send(200, await series.write(body));
       if (url.pathname === '/api/series/episode') return send(200, await series.episode(body));
       if (url.pathname === '/api/series/voix') return send(200, await series.sample(body));
+      if (url.pathname === '/api/series/element') return send(200, series.addElement(body));
+      if (url.pathname === '/api/series/element/supprimer') return send(200, series.dropElement(body));
       if (url.pathname === '/api/scenario') return send(200, await writeScript(body));
       if (url.pathname === '/api/scenario/detail') return send(200, await detailScript(body));
       if (url.pathname === '/api/scenario/sequence') return send(200, updateScene(body));

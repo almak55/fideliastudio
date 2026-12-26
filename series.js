@@ -14,7 +14,7 @@ const UNITS = { serie: 'Épisode', film: 'Séquence' };
 // au-delà, les répliques sont coupées ou déformées
 const LIMITS = { 10: { words: 20, lines: 4 }, 15: { words: 32, lines: 6 } };
 const MAX_CAST = 3; // une voix par personnage, trois voix au plus par vidéo
-const MAX_CHARACTERS = 6, MAX_SERIES = 10;
+const MAX_CHARACTERS = 6, MAX_SERIES = 10, MAX_ELEMENTS = 10, MAX_USED = 4;
 const SAMPLE = 'Bonjour, voici la voix de ce personnage. On se retrouve au prochain épisode ?';
 
 const words = text => String(text).split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
@@ -83,6 +83,32 @@ module.exports = ({ fail, clean, today, store, comptes, spent, cap, capFail, key
     save(); return series;
   }
 
+  // ---------- photos de référence : voiture, maison, objet… ----------
+  function addElement({ id, name, description, photo }) {
+    const series = find(id);
+    series.elements ||= [];
+    name = short(name, 40);
+    if (!name) throw fail('Donnez un nom à cette photo (voiture, maison…).');
+    if (series.elements.some(e => e.name.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) throw fail(`« ${name} » existe déjà dans ce projet.`);
+    if (series.elements.length >= MAX_ELEMENTS) throw fail(`${MAX_ELEMENTS} photos de référence au plus par projet.`);
+    if (!photo) throw fail('Ajoutez la photo.');
+    const { bytes, ext } = decode(photo);
+    const element = { id: crypto.randomBytes(4).toString('hex'), name, description: short(description, 150) };
+    element.photo = `${element.id}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+    fs.mkdirSync(path.join(folder, series.id), { recursive: true });
+    fs.writeFileSync(photoPath(series, element.photo), bytes);
+    series.elements.push(element); save();
+    return element;
+  }
+  function dropElement({ id, element }) {
+    const series = find(id);
+    const found = (series.elements || []).find(e => e.id === element);
+    if (!found) throw fail('Photo inconnue.', 404);
+    fs.rmSync(photoPath(series, found.photo), { force: true });
+    series.elements = series.elements.filter(e => e !== found); save();
+    return { ok: true };
+  }
+
   function drop({ id }) {
     const series = find(id);
     fs.rmSync(path.join(folder, series.id), { recursive: true, force: true });
@@ -94,18 +120,23 @@ module.exports = ({ fail, clean, today, store, comptes, spent, cap, capFail, key
   // ---------- le script d'un épisode ----------
   function casting(series, cast) {
     const chosen = series.characters.filter(c => Array.isArray(cast) && cast.includes(c.id));
-    if (!chosen.length || chosen.length > MAX_CAST) throw fail(`Choisissez de 1 à ${MAX_CAST} personnages pour cet épisode.`);
+    if (chosen.length > MAX_CAST) throw fail(`${MAX_CAST} personnages au plus par vidéo.`);
     return chosen;
+  }
+  function props(series, elements) {
+    const used = (series.elements || []).filter(e => Array.isArray(elements) && elements.includes(e.id));
+    if (used.length > MAX_USED) throw fail(`${MAX_USED} photos de référence au plus par vidéo.`);
+    return used;
   }
   const profile = c => [`${c.gender}, ${c.age} ans`, c.role && `caractère : ${c.role}`, c.appearance && `physique : ${c.appearance}`,
     c.clothes && `vêtements : ${c.clothes}`, c.manners && `mimiques : ${c.manners}`].filter(Boolean).join(' ; ');
 
-  async function write({ id, cast, subject, duration }) {
-    const series = find(id), people = casting(series, cast);
+  async function write({ id, cast, elements, subject, duration }) {
+    const series = find(id), people = casting(series, cast), things = props(series, elements);
     const limit = LIMITS[duration];
     if (!limit) throw fail('Durée : 10 ou 15 secondes.');
     subject = String(subject || '').trim().slice(0, 1500);
-    if (!subject) throw fail('Décrivez le sujet du dialogue.');
+    if (!subject) throw fail('Décrivez ce qui se passe dans la vidéo.');
     if (!key) throw fail('Clé Grok absente : écriture impossible.');
     const unit = UNITS[series.kind], name = id => series.characters.find(c => c.id === id)?.name || '';
     const before = jobs.filter(j => j.serieId === series.id && !j.deleted && j.status !== 'échec' && j.script).slice(0, 8).reverse()
@@ -113,71 +144,75 @@ module.exports = ({ fail, clean, today, store, comptes, spent, cap, capFail, key
     const sheet = [`Projet : ${series.kind === 'film' ? 'film' : 'série'} « ${series.title} »`, series.synopsis && `Histoire : ${series.synopsis}`,
       series.setting && `Lieux et décors : ${series.setting}`, series.tone && `Ton : ${series.tone}`, series.guidelines && `Consignes du projet, à respecter absolument : ${series.guidelines}`].filter(Boolean).join('\n');
     const system = `Tu écris une scène de ${series.kind === 'film' ? 'film' : 'série'} de ${duration} secondes, en français parlé et naturel. Lis d’abord toute la fiche du projet et ce qui a déjà été raconté, et reste cohérent avec eux. Réponds en JSON : {"decor": "...", "action": "...", "camera": "...", "lines": [{"who": "prénom", "text": "réplique"}]}.
-Règles impératives : seuls les personnages listés parlent ; au plus ${limit.words} mots AU TOTAL dans les répliques et au plus ${limit.lines} répliques ; phrases courtes et complètes ; respecte le sujet à la lettre (mêmes faits, même issue), sans rien ajouter qui le change.
+Règles impératives : si le sujet ne demande aucune parole, "lines" est une liste vide ; seuls les personnages listés parlent ; quand l’action concerne un élément photographié, cite-le par son nom ; au plus ${limit.words} mots AU TOTAL dans les répliques et au plus ${limit.lines} répliques ; phrases courtes et complètes ; respecte le sujet à la lettre (mêmes faits, même issue), sans rien ajouter qui le change.
 "action" décrit dans l'ordre les gestes, regards et mimiques de chaque personnage, conformes à leur fiche. "decor" et "camera" tiennent en une phrase chacun. N'écris aucune description physique ni de vêtements.`;
-    const user = `${sheet}\nPersonnages :\n${people.map(c => `- ${c.name} : ${profile(c)}`).join('\n')}\n${before.length ? `Déjà raconté :\n${before.join('\n')}\n` : ''}Sujet à écrire maintenant : ${subject}`;
+    const user = `${sheet}\nPersonnages :\n${people.map(c => `- ${c.name} : ${profile(c)}`).join('\n') || '(aucun)'}\n${things.length ? `Éléments avec photo :\n${things.map(e => `- ${e.name}${e.description ? ` : ${e.description}` : ''}`).join('\n')}\n` : ''}${before.length ? `Déjà raconté :\n${before.join('\n')}\n` : ''}Sujet à écrire maintenant : ${subject}`;
     const known = new Map(people.map(c => [c.name.toLocaleLowerCase('fr'), c.id]));
     let script;
     for (let attempt = 1; attempt <= 2; attempt++) {
       const out = await askJson(system, attempt === 1 ? user : `${user}\n\nTa version précédente était trop longue : ${limit.words} mots de dialogue au maximum, compte-les.`);
       const lines = (Array.isArray(out.lines) ? out.lines : []).map(l => ({ who: known.get(short(l?.who, 30).toLocaleLowerCase('fr')), text: short(l?.text, 200) })).filter(l => l.who && l.text).slice(0, limit.lines);
       script = { decor: short(out.decor, 300), action: short(out.action, 400), camera: short(out.camera, 200), lines };
-      if (lines.length && lines.reduce((s, l) => s + words(l.text), 0) <= limit.words) break;
+      if ((lines.length || script.action) && lines.reduce((s, l) => s + words(l.text), 0) <= limit.words) break;
     }
-    if (!script.lines.length) throw fail('Le dialogue n’a pas pu être écrit, réessayez.', 502);
+    if (!script.lines.length && !script.action) throw fail('Le script n’a pas pu être écrit, réessayez.', 502);
     return script;
   }
 
   // Le prompt est composé ici, sans réécriture par une IA : les répliques partent telles que validées.
-  function compose(series, people, { decor, action, camera, lines }, pinned) {
+  function compose(series, people, things, { decor, action, camera, lines }, pinned) {
     const first = pinned ? 1 : 0; // l'image de départ occupe <IMAGE_0>
+    const talk = lines.length > 0;
     const who = new Map(people.map((c, i) => [c.id, { ...c, image: `<IMAGE_${first + i}>`, audio: `<AUDIO_${i}>` }]));
     return [
       pinned && 'La vidéo commence sur l’image <IMAGE_0>.',
       decor && `SCÈNE : ${decor}`,
       series.tone && `TON : ${series.tone}`,
       series.guidelines && `CONSIGNES DU PROJET : ${series.guidelines}`,
-      'PERSONNAGES (identité fixe d’un épisode à l’autre : même visage, mêmes vêtements, mêmes mimiques, même voix) :',
-      ...[...who.values()].map(c => `- ${c.name}, visage de ${c.image}, voix de ${c.audio} : ${profile(c)}.`),
+      people.length && 'PERSONNAGES (identité fixe d’un épisode à l’autre : même visage, mêmes vêtements, mêmes mimiques, même voix) :',
+      ...[...who.values()].map(c => `- ${c.name}, visage de ${c.image}${talk ? `, voix de ${c.audio}` : ''} : ${profile(c)}.`),
+      things.length && 'ÉLÉMENTS (à reproduire exactement d’après leur photo : même modèle, mêmes couleurs, mêmes détails) :',
+      ...things.map((e, i) => `- ${e.name} : celui de <IMAGE_${first + people.length + i}>${e.description ? ` ; ${e.description}` : ''}.`),
       action && `ACTION : ${action}`,
       camera && `CAMÉRA : ${camera}`,
       looks[series.look] && `LUMIÈRE ET COULEURS : ${looks[series.look]}`,
-      'DIALOGUES (en français, mot pour mot, dans cet ordre, une seule personne parle à la fois) :',
+      talk ? 'DIALOGUES (en français, mot pour mot, dans cet ordre, une seule personne parle à la fois) :' : 'DIALOGUES : aucun. Personne ne parle.',
       ...lines.map((l, i) => `${i + 1}. ${who.get(l.who).name} (${who.get(l.who).audio}) : « ${l.text} »`),
-      'SON : ambiance naturelle du lieu ; aucune musique, aucun narrateur, aucune autre voix, aucun texte à l’écran.',
+      `SON : ambiance naturelle du lieu ; aucune musique, aucun narrateur, aucune ${talk ? 'autre ' : ''}voix, aucun texte à l’écran.`,
     ].filter(Boolean).join('\n');
   }
 
-  async function episode({ id, cast, subject, decor, action, camera, lines, duration, resolution, scene }) {
-    const series = find(id), people = casting(series, cast);
+  async function episode({ id, cast, elements, subject, decor, action, camera, lines, duration, resolution, scene }) {
+    const series = find(id), people = casting(series, cast), things = props(series, elements);
     duration = Number(duration);
     const limit = LIMITS[duration];
     if (!limit) throw fail('Durée : 10 ou 15 secondes.');
     if (!Object.hasOwn(RATES, resolution)) throw fail('Qualité : 720p ou 480p.');
     const inCast = new Set(people.map(c => c.id));
     const spoken = (Array.isArray(lines) ? lines : []).map(l => ({ who: l?.who, text: short(l?.text, 200) })).filter(l => l.text);
-    if (!spoken.length) throw fail('Écrivez au moins une réplique.');
+    if (!spoken.length && !short(action, 400)) throw fail('Décrivez l’action ou écrivez une réplique.');
+    if (!people.length && !things.length && !scene) throw fail('Choisissez un personnage, une photo de référence ou une photo de départ.');
     if (spoken.some(l => !inCast.has(l.who))) throw fail('Une réplique est attribuée à un personnage absent de l’épisode.');
     if (spoken.length > limit.lines) throw fail(`${limit.lines} répliques au plus pour ${duration} secondes.`);
     const total = spoken.reduce((s, l) => s + words(l.text), 0);
     if (total > limit.words) throw fail(`Dialogue trop long pour ${duration} secondes : ${total} mots, ${limit.words} au plus. Il serait coupé ou déformé.`);
     if (scene) decode(scene);
     const script = { subject: String(subject || '').trim().slice(0, 1500), decor: short(decor, 300), action: short(action, 400), camera: short(camera, 200), lines: spoken };
-    const prompt = compose(series, people, script, !!scene);
+    const prompt = compose(series, people, things, script, !!scene);
     if (prompt.length + rules.length + 2 > promptMax) throw fail('Script trop long : raccourcissez les consignes, les fiches des personnages ou l’action.');
-    const price = Math.round((duration * RATES[resolution] + (people.length + (scene ? 1 : 0)) * IMAGE_FEE) * 100) / 100;
+    const price = Math.round((duration * RATES[resolution] + (people.length + things.length + (scene ? 1 : 0)) * IMAGE_FEE) * 100) / 100;
     comptes.budget(price);
     if (spent() + price > cap() + 1e-9) throw capFail();
 
     const job = { id: Date.now().toString(36), day: today(), ...comptes.mark(), prompt, duration, resolution, aspect: series.aspect, hasImage: true,
       cost: key ? price : 0, status: 'en cours', simulation: !key, serieId: series.id, serie: series.title, unit: UNITS[series.kind], episode: series.count + 1,
-      script: { ...script, cast: people.map(c => c.id) } };
-    const references = people.map(c => ({ url: asDataUrl(photoPath(series, c.photo)) }));
+      script: { ...script, cast: people.map(c => c.id), elements: things.map(e => e.id) } };
+    const references = [...people, ...things].map(x => ({ url: asDataUrl(photoPath(series, x.photo)) }));
     jobs.unshift(job); saveJobs(); // réservé avant l'appel pour que le plafond tienne
     if (!key) { job.status = 'simulé'; series.count++; save(); saveJobs(); return job; }
     try {
       const body = { model: MODEL, prompt: `${prompt}\n\n${rules}`, duration, resolution, aspect_ratio: series.aspect,
-        reference_images: references, reference_audios: people.map(c => ({ voice_id: c.voice })), ...(scene && { image: { url: scene } }) };
+        ...(references.length && { reference_images: references }), ...(spoken.length && { reference_audios: people.map(c => ({ voice_id: c.voice })) }), ...(scene && { image: { url: scene } }) };
       job.requestId = (await xai('/videos/generations', body, 180000)).request_id;
     } catch (e) {
       job.status = 'échec'; job.error = e.message;
@@ -205,8 +240,8 @@ Règles impératives : seuls les personnages listés parlent ; au plus ${limit.w
   // fichier demandé par le navigateur : seulement la photo d'un personnage de ses propres séries
   function photo(id, file) {
     const series = list.find(s => s.id === id && !s.deleted && comptes.mine(s));
-    return series?.characters.some(c => c.photo === file) ? photoPath(series, file) : null;
+    return series && [...series.characters, ...(series.elements || [])].some(x => x.photo === file) ? photoPath(series, file) : null;
   }
 
-  return { list, folder, save, record, drop, write, episode, sample, photo, info: { rates: RATES, imageFee: IMAGE_FEE, limits: LIMITS } };
+  return { list, folder, save, record, drop, addElement, dropElement, write, episode, sample, photo, info: { rates: RATES, imageFee: IMAGE_FEE, limits: LIMITS } };
 };
