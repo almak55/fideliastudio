@@ -4,7 +4,7 @@
   "short_name": "FideliA",
   "description": "De l'imagination au cinéma",
   "lang": "fr",
-  "start_url": "/",
+  "start_url": "/?app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0d1019",

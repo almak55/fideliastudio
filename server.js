@@ -1589,7 +1589,7 @@ function loginPage(view, { message = '', ok = false, min = 10, google = false } 
     : view === 'unsubscribe' ? `<form method="post" id="entry"><h1>Ne plus recevoir les nouveautés ?</h1><button>Confirmer la désinscription</button><div class="links"><a href="/">Retour à l’application</a></div></form>`
     : form('/oubli', `<h1>Mot de passe oublié</h1>${emailField}
 <button>Recevoir un lien</button>${status}<div class="links"><a href="/connexion">Retour à la connexion</a></div>`);
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · FideliA Studio AI</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/img/icon-192.png"><link rel="apple-touch-icon" href="/img/icon-180.png"><meta name="theme-color" content="#0d1019"><meta name="apple-mobile-web-app-title" content="FideliA">
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · FideliA Studio AI</title><meta name="robots" content="noindex"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/img/icon-192.png"><link rel="apple-touch-icon" href="/img/icon-180.png"><meta name="theme-color" content="#0d1019"><meta name="apple-mobile-web-app-title" content="FideliA">
 <style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1019;color:#f2f3f7;font:15px system-ui,sans-serif;padding:16px}
 form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px;background:#141926;border:1px solid #c8922f;border-radius:16px;padding:22px}
 img{width:100%;border-radius:10px;background:#000}input:not([type=checkbox]),button{font:inherit;min-height:48px;border-radius:10px;padding:0 14px}
@@ -1637,6 +1637,9 @@ const admin = require('./admin')({ env: process.env, data: DATA, comptes, fail, 
   onSettings: s => { DAILY_CAP = s.plafondJour ?? DEFAULT_CAP; editor.setClientQuota(s.quotaClientMo); } });
 // achat de crédits et abonnement
 const paiements = require('./paiements')({ env: process.env, data: DATA, comptes, fail, mail: admin.mail });
+// pages publiques pour les moteurs de recherche
+const seo = require('./seo')({ packs: require('./paiements').PACKS, pro: require('./paiements').PRO, sales: () => paiements.salesOpen(),
+  welcome: () => admin.settings.bienvenue ?? Math.max(0, Math.floor(Number(process.env.CREDITS_BIENVENUE) || 0)) });
 // ce que les comptes suivent : débits, solde et suppression d'un compte
 const STORES = [
   ['video', () => jobs, save, VIDEOS], ['photo', () => photos, savePhotos, PHOTOS], ['voix', () => voices, voiceStore.save, voiceStore.folder],
@@ -1679,12 +1682,14 @@ http.createServer(async (req, res) => {
     if (req.url === '/sante') return send(200, { ok: true, version: String(process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7) });
     // Stripe n'a pas de session : sa signature fait foi (accepté même en maintenance)
     if (req.url === '/webhooks/stripe' && req.method === 'POST') return await paiements.webhook(req, res);
+    if (seo.handle(req, res)) return;
     if (comptes.enabled) {
       const page = req.url.split('?')[0]; // au retour d'un paiement, l'adresse porte des paramètres
       if (await comptes.route(req, res)) return;
       if (PUBLIC.has(req.url)) return await comptes.run(null, () => serve(req, res, send));
       const user = await comptes.authenticate(req);
       if (!user) {
+        if (seo.landing(req, res)) return;
         if (page === '/' || page === '/admin') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
         return send(401, { error: 'Session expirée, reconnectez-vous.' });
       }

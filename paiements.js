@@ -365,7 +365,7 @@ module.exports = ({ env, data, comptes, fail, mail }) => {
       achats: mineRecent(u.id).map(o => ({ ref: o.ref, label: o.label, amount: asText(o.amount, o.currency), currency: o.currency, date: o.paid, demande: db.withdrawals.some(w => w.ref === o.ref) })) };
   }
 
-  return { enabled, offer, order, verify, webhook, cancel, closeAccount, withdraw, withdrawalDone, withdrawals: () => ({ withdrawals: [...db.withdrawals].reverse() }) };
+  return { enabled, salesOpen: () => open && Object.values(enabled).some(Boolean), offer, order, verify, webhook, cancel, closeAccount, withdraw, withdrawalDone, withdrawals: () => ({ withdrawals: [...db.withdrawals].reverse() }) };
 };
 module.exports.PACKS = PACKS;
 module.exports.PRO = PRO;
