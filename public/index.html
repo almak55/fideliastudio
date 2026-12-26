@@ -87,6 +87,7 @@ dialog.full{width:min(760px,100vw);max-width:100vw;height:100dvh;max-height:100d
 .slot>button:first-child{padding:0;overflow:hidden;width:100%;height:auto;min-height:0;border:1px dashed #5a6580;background:#0b0d14}
 .slot img{display:block;width:100%;height:100%;object-fit:cover}
 .check{display:flex;align-items:center;gap:8px}
+#lab details.change{border:1px solid #e3ab48;padding:8px 12px 12px}.change label.field{display:flex;flex-direction:column;gap:6px;margin:8px 0}.change .check{align-items:flex-start;margin:8px 0}.change .check input{flex:none}.change button{width:100%}
 .check input{min-height:0;width:22px;height:22px}
 .vol{display:flex;align-items:center;gap:10px}
 .vol input{flex:1;min-width:0;max-width:360px;padding:0;border:0;background:none;accent-color:#f2b84b}
@@ -558,9 +559,9 @@ const videoItem = j => ({
       button('Supprimer', () => remove('/api/sequence/supprimer', j.id, 'cette séquence'), 'danger'))); },
 });
 const photoItem = p => {
-  const names = { original: 'Original', naturel: 'Version IA créative', studio: 'Proposition studio', edition: 'Photo améliorée (fidèle)', fidele: 'Version fidèle', couleurs: 'Version ajustée' };
+  const names = { original: 'Original', naturel: 'Version IA créative', studio: 'Proposition studio', edition: 'Photo améliorée (fidèle)', fidele: 'Version fidèle', couleurs: 'Version ajustée', modification: 'Photo modifiée (IA)' };
   const files = [p.original, ...p.files.map(f => f.file)];
-  const best = ['edition', 'couleurs', 'naturel', 'studio'].map(n => files.find(f => f.startsWith(n + '.'))).find(Boolean) || files.at(-1);
+  const best = ['modification', 'edition', 'couleurs', 'naturel', 'studio'].map(n => files.find(f => f.startsWith(n + '.'))).find(Boolean) || files.at(-1);
   return {
     del: '/api/photo/supprimer', id: p.id, title: 'Photo du ' + p.day, text: `${p.status} · ${p.cost.toFixed(2)} $`, search: 'photo ' + p.day, files: files.map(f => [`/photos/${p.id}/${f}`, `${p.id}-${f}`]),
     thumb: () => el('img', { src: `/photos/${p.id}/${best}?v=${p.cost}`, alt: '', loading: 'lazy' }),

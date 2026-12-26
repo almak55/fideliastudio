@@ -64,6 +64,21 @@ const DIALOGUE_SHORT = `STRICT DIALOGUE AND LIP-SYNC RULES (highest priority):
 A character without an assigned line must not speak.`;
 const VIDEO_PROMPT_MAX = 4096; // limite du service vidéo
 
+// modification par texte (vêtements, décor, posture) : consignes à part, le prompt de restauration interdit tout changement
+const EDIT_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'modification.md'), 'utf8').trim();
+const EDIT_FIELDS = { vetements: ['Vêtements', 600], decor: ['Décor et environnement', 600], posture: ['Posture', 600], libre: ['Demande ou script', 2000] };
+// première barrière, avant les filtres du service d'images ; « pieds nus » et « bras nus » restent permis
+const EDIT_BANNED = /(?<!\p{L})(nue?s?|nudit\p{L}*|d[ée]nud\p{L}*|d[ée]shabill\p{L}*|sans (v[êe]tements?|habits?|haut)|seins?|fesses?|topless|lingerie|sous[- ]v[êe]tements?|culottes?|soutien[- ]gorge|strings?|bikinis?|maillots? de bain|[ée]rotiques?|sexy|sexuel\p{L}*|porn\p{L}*|nude|naked|undress\p{L}*|underwear|swimsuit)(?!\p{L})/iu;
+
+function editRequest(edit, consent) {
+  const lines = Object.entries(EDIT_FIELDS).map(([key, [label, max]]) => [label, String(edit?.[key] || '').trim().slice(0, max)]).filter(([, text]) => text);
+  if (!lines.length) throw fail('Écrivez ce qu’il faut modifier : vêtements, décor, posture ou votre script.');
+  if (consent !== true) throw fail('Confirmez que les personnes de la photo sont majeures et d’accord.');
+  if (lines.some(([, text]) => EDIT_BANNED.test(text.replace(/(?<!\p{L})(pieds|bras|t[êe]te) nue?s?(?!\p{L})/giu, ''))))
+    throw fail('Demande refusée : pas de nudité, de tenue dénudée (lingerie, maillot de bain) ni de contenu sexuel.');
+  return `${EDIT_PROMPT}\n\nChangements demandés :\n${lines.map(([label, text]) => `- ${label} : ${text}`).join('\n')}`;
+}
+
 async function retouch(dataUrl, instruction) {
   const [, mime, data] = dataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/);
   const r = await fetch(GEMINI_URL + '/interactions', {
@@ -78,7 +93,7 @@ async function retouch(dataUrl, instruction) {
   if (!r.ok) throw providerError('Retouche photo', r.status, text);
   const out = JSON.parse(text);
   const image = out.output_image || (out.steps || []).flatMap(s => s.content || []).filter(c => c.type === 'image').pop();
-  if (!image?.data) throw new Error('Aucune image renvoyée.');
+  if (!image?.data) throw new Error('Aucune image renvoyée : la demande a peut-être été refusée par le filtre de contenu.');
   return { data: Buffer.from(image.data, 'base64'), ext: image.mime_type === 'image/png' ? 'png' : 'jpg' };
 }
 
@@ -110,7 +125,7 @@ async function proRetouch(job, image, instruction, size = job.size) {
   const r = await fetch(OPENAI_URL + '/images/edits', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}` }, body: form, signal: AbortSignal.timeout(300000) });
   const text = await r.text();
   // la 4K est encore expérimentale chez le fournisseur : en cas de refus, un essai en 2K
-  if (r.status === 400 && size === job.size) { console.error('4K refusée', text.slice(0, 300)); return proRetouch(job, image, instruction, job.smallSize); }
+  if (r.status === 400 && size === job.size && !/moderation|safety/i.test(text)) { console.error('4K refusée', text.slice(0, 300)); return proRetouch(job, image, instruction, job.smallSize); }
   if (!r.ok) { if (r.status < 500) job.cost -= job.reserve; throw providerError('Retouche photo', r.status, text); }
   const out = JSON.parse(text);
   const u = out.usage;
@@ -149,11 +164,10 @@ function instructions(mode, options, consigne) {
   return lines.join('\n');
 }
 
-async function processPhoto(job, image, consigne) {
-  const instruction = PHOTO_PROMPT + (consigne ? `\n\nDemandes complémentaires :\n${consigne}` : '');
+async function processPhoto(job, image, instruction) {
   try {
     const out = OPENAI_KEY ? await proRetouch(job, image, instruction) : await retouch(image, instruction);
-    const name = OPENAI_KEY ? 'naturel' : 'fidele';
+    const name = job.edit ? 'modification' : OPENAI_KEY ? 'naturel' : 'fidele';
     const file = `${name}.${out.ext}`;
     if (!job.deleted) fs.writeFileSync(path.join(PHOTOS, job.id, file), out.data);
     job.files = [{ name, file }];
@@ -164,8 +178,10 @@ async function processPhoto(job, image, consigne) {
 
 const photoPrice = (quality = '4k') => OPENAI_KEY ? (quality === '2k' ? OPENAI_RESERVE_2K : OPENAI_RESERVE) : GEMINI_KEY ? PHOTO_RATE : 0;
 
-function newPhoto({ image, original, consigne, width, height, local, options, mode, quality }) {
+function newPhoto({ image, original, consigne, width, height, local, options, mode, quality, edit, consent }) {
   if (!/^data:image\/(png|jpeg|webp);base64,/.test(image || '')) throw fail('Photo PNG, JPEG ou WebP attendue.');
+  const change = edit ? editRequest(edit, consent) : null; // refusée avant tout enregistrement et toute dépense
+  if (change) local = false;
   const price = local === true ? 0 : photoPrice(quality);
   if (spentToday() + price > DAILY_CAP + 1e-9) throw fail(`Plafond du jour atteint (${DAILY_CAP} $).`);
   const job = { id: Date.now().toString(36), day: today(), size: proSize(width, height, quality === '2k' ? 2048 * 1152 : undefined), reserve: price, smallSize: proSize(width, height, 2048 * 1152), cost: price, status: 'en cours', files: [] };
@@ -180,10 +196,12 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
     fs.writeFileSync(path.join(PHOTOS, job.id, file), Buffer.from(edited, 'base64'));
     job.files = [{ name: 'edition', file }]; job.status = 'prêt';
   }
+  if (change) job.edit = true;
   photos.unshift(job); savePhotos();
   if (local === true) return job;
   if (!OPENAI_KEY && !GEMINI_KEY) { job.status = 'simulé'; savePhotos(); return job; }
-  processPhoto(job, image, instructions(mode, options, consigne)).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
+  const extra = change ? '' : instructions(mode, options, consigne);
+  processPhoto(job, image, change || PHOTO_PROMPT + (extra ? `\n\nDemandes complémentaires :\n${extra}` : '')).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); });
   return job;
 }
 
@@ -407,7 +425,7 @@ function updateScene({ id, index, prompt, narration, image, videoId, resolution 
   if (!scene) throw fail('Séquence inconnue.', 404);
   if (typeof prompt === 'string') scene.prompt = prompt.trim().slice(0, 3000);
   if (typeof narration === 'string') scene.narration = narration.trim().slice(0, 500);
-  if (image === '' || /^\/photos\/[a-z0-9]+\/(original|edition|naturel)\.(jpg|png|webp)$/.test(image || '')) scene.image = image;
+  if (image === '' || /^\/photos\/[a-z0-9]+\/(original|edition|naturel|modification)\.(jpg|png|webp)$/.test(image || '')) scene.image = image;
   if (videoId && jobs.some(j => j.id === videoId)) scene.videoId = videoId;
   if (Object.hasOwn(RATES, resolution || '')) item.resolution = resolution;
   scripts.save(); return item;
@@ -1583,7 +1601,7 @@ http.createServer(async (req, res) => {
       const file = path.join(__dirname, 'public', 'img', asset[1] + '.jpg');
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), 'image/jpeg');
     }
-    const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|naturel|fidele|studio|couleurs|edition)\.(jpg|png|webp)$/);
+    const photo = url.pathname.match(/^\/photos\/([a-z0-9]+)\/(original|naturel|fidele|studio|couleurs|edition|modification)\.(jpg|png|webp)$/);
     if (photo) {
       const file = path.join(PHOTOS, photo[1], `${photo[2]}.${photo[3]}`);
       if (fs.existsSync(file)) return send(200, fs.readFileSync(file), `image/${photo[3] === 'jpg' ? 'jpeg' : photo[3]}`);

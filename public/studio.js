@@ -75,6 +75,9 @@ function develop(src, s, max) {
 // ---------- AI Photo Lab ----------
 const AI_CHOICES = { restaurer: 'Défloutage et restauration', portrait: 'Portrait : peau, yeux, visage', flou: 'Flou d’arrière-plan', supprimer_fond: 'Supprimer l’arrière-plan', remplacer_fond: 'Remplacer l’arrière-plan', supprimer_objet: 'Supprimer des objets' };
 
+const EDIT_HINTS = { vetements: ['Vêtements', 'Ex. : costume bleu nuit, chemise blanche'], decor: ['Décor, environnement', 'Ex. : terrasse au bord du fleuve au coucher du soleil'],
+  posture: ['Posture', 'Ex. : assis, bras croisés, souriant face à l’objectif'], libre: ['Ou votre prompt / script complet', 'Décrivez librement la photo voulue…'] };
+
 function slider(label, s, key, min, max, redraw) {
   const input = el('input', { type: 'range', min, max, value: s[key], oninput: () => { s[key] = Number(input.value); redraw(); } });
   input.dataset.key = key;
@@ -123,12 +126,38 @@ function openLab(source, { settings = {}, mode = 'auto', faithful: start = true 
     } catch (e) { msg.textContent = e.message; }
   };
 
+  // modification par texte : vêtements, décor, posture
+  const ask = Object.fromEntries(Object.entries(EDIT_HINTS).map(([key, [, hint]]) => [key, el('textarea', { rows: key === 'libre' ? 4 : 2, maxLength: key === 'libre' ? 2000 : 600, placeholder: hint })]));
+  const agreed = el('input', { type: 'checkbox' }), answer = el('p', { className: 'msg' });
+  const output = quality.cloneNode(true);
+  const cost = () => state.photoSimulation ? 0 : output.value === '4k' ? state.photoPrice : state.photoPrice2k;
+  const transform = button('Modifier la photo', async () => {
+    const edit = Object.fromEntries(Object.entries(ask).map(([key, input]) => [key, input.value.trim()]));
+    if (!Object.values(edit).some(Boolean)) return void (answer.textContent = 'Écrivez ce qu’il faut modifier.');
+    if (!agreed.checked) return void (answer.textContent = 'Cochez la case d’accord des personnes.');
+    transform.disabled = true; answer.textContent = 'Envoi en cours…';
+    try {
+      const out = develop(base(), s, 2560);
+      await api('/api/photo', { image: out.toDataURL('image/jpeg', 0.93), original: develop(source, DEFAULTS, 2560).toDataURL('image/jpeg', 0.9),
+        width: out.width, height: out.height, edit, consent: true, quality: output.value });
+      lab.close(); await load(); go('photo');
+    } catch (e) { answer.textContent = e.message; transform.disabled = false; }
+  }, 'gold');
+  const size = el('label', { className: 'slide' }, el('span', { textContent: 'Sortie' }), output), price = el('p', { className: 'msg' });
+  const showCost = () => { price.textContent = cost() ? `Coût : ${cost().toFixed(2)} $ au maximum par photo` : ''; };
+  output.onchange = showCost; showCost();
+  const change = el('details', { className: 'change', open: true }, el('summary', { textContent: '✍️ Modifier : vêtements, décor, posture' }),
+    ...Object.entries(EDIT_HINTS).map(([key, [label]]) => el('label', { className: 'field' }, el('span', { textContent: label }), ask[key])),
+    el('label', { className: 'check' }, agreed, el('span', { textContent: 'Les personnes de la photo sont majeures et d’accord pour cette modification.' })),
+    size, price, transform, answer);
+
   lab.replaceChildren(
     el('div', { className: 'row' }, el('h2', { textContent: 'AI Photo Lab', style: 'flex:1;margin:0' }), button('Fermer', () => lab.close())),
     preview,
     compare,
     el('label', { className: 'smart fidele' }, el('b', {}, toggle, ' ✨ FideliA AI Smart : amélioration fidèle'), el('small', { textContent: 'Lumière, couleurs, netteté et bruit corrigés. Rien n’est inventé.' })),
     button('Enregistrer la photo (gratuit)', () => send(false, false), 'gold'),
+    change,
     group('Lumière', slider('Exposition', s, 'exposure', -100, 100, redraw), slider('Luminosité', s, 'brightness', -100, 100, redraw),
       slider('Contraste', s, 'contrast', -50, 50, redraw), slider('Ombres', s, 'shadows', -100, 100, redraw)),
     group('Couleurs', slider('Saturation', s, 'saturation', -100, 100, redraw), slider('Vibrance', s, 'vibrance', -100, 100, redraw), slider('Température', s, 'temperature', -100, 100, redraw)),
