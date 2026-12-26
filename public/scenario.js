@@ -1,4 +1,4 @@
-// Scénario long : thème et précisions → un prompt par séquence de 10 s → une image par séquence → les vidéos
+// Scénario long : thème et précisions → un prompt par séquence (3 à 15 s) → une image par séquence → les vidéos
 'use strict';
 (() => {
   const sLook = $('sLook');
@@ -22,7 +22,7 @@
     if (!text.trim()) { note.textContent = 'Écrivez d’abord votre texte.'; return; }
     $('sRewrite').disabled = true; note.textContent = 'Réécriture en cours…';
     try {
-      const next = await rewrite({ text, changes: $('sChange').value, kind: 'sujet', type: $('type').value, scenes: Number($('scenes').value), aspect: $('sAspect').value });
+      const next = await rewrite({ text, changes: $('sChange').value, kind: 'sujet', type: $('type').value, durations: chosenSeconds(), aspect: $('sAspect').value });
       if ($('subject').value !== text) note.textContent = 'Le texte a changé entre-temps : relancez la réécriture.';
       else { before = text; setSubject(next); $('sChange').value = ''; $('sUndo').hidden = false; note.textContent = 'Nouveau prompt prêt. Relisez-le, puis générez le scénario.'; }
     } catch (e) { note.textContent = e.message; }
@@ -38,7 +38,7 @@
       const text = prompt.value;
       act.disabled = true; act.textContent = 'Réécriture…';
       try {
-        const next = await rewrite({ text, changes: change.value, kind: 'sequence' });
+        const next = await rewrite({ text, changes: change.value, kind: 'sequence', duration: seconds(scriptOf(id).scenes[i]) });
         previous.set(key, text); await patchScene(id, i, { prompt: next }); showScript(id);
       } catch (e) { alert(e.message); act.disabled = false; act.textContent = '✨ Réécrire ce prompt'; }
     });
@@ -47,13 +47,25 @@
     }));
   }
 
-  const videoCost = s => 10 * state.rates[s.resolution] + state.imageFee;
+  // durées : une par séquence, de 3 à 15 secondes
+  const lengths = new Array(30).fill(10);
+  const chosenSeconds = () => lengths.slice(0, Number($('scenes').value));
+  const seconds = x => x.duration || 10; // les anciens scénarios n'ont que des séquences de 10 s
+  const sum = list => list.reduce((a, b) => a + b, 0);
+  const clock = t => t < 60 ? `${t} s` : `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ''}`;
+  const span = (list, i) => `${sum(list.slice(0, i))}–${sum(list.slice(0, i + 1))} s`;
+  const durationOptions = () => Array.from({ length: 13 }, (_, k) => el('option', { value: String(k + 3), textContent: `${k + 3} s` }));
+  for (let n = 1; n <= 30; n++) $('scenes').append(el('option', { value: String(n), textContent: n > 1 ? `${n} séquences` : '1 séquence' }));
+  $('scenes').value = '6';
+  $('sAll').append(el('option', { value: '', textContent: 'Au choix' }), ...durationOptions());
+  $('sAll').onchange = () => { if ($('sAll').value) { lengths.fill(Number($('sAll').value)); renderSlots(); estimate(); } };
+  const videoCost = (s, length) => length * state.rates[s.resolution] + state.imageFee;
   const estimate = () => {
     if (!state) return;
-    const n = Number($('scenes').value), total = n * (10 * state.rates[$('sResolution').value] + state.imageFee);
+    const n = Number($('scenes').value), total = sum(chosenSeconds().map(d => videoCost({ resolution: $('sResolution').value }, d)));
     $('sEstimate').textContent = `Estimation : images ${prix((n * state.imagePrice), 2)} au maximum, vidéos ${prix(total, 2)}` + (client() ? ` · solde : ${creditCount(state.account.credits)}.` : ` · plafond du jour ${state.cap} $ (dépensé : ${prix(state.spent, 2)}).`);
   };
-  // images choisies avant la génération : une case par séquence de 10 secondes
+  // images et durées choisies avant la génération : une case par séquence
   const picked = new Array(30).fill(null);
   function setPick(i, file) {
     if (picked[i]) URL.revokeObjectURL(picked[i].url);
@@ -70,9 +82,12 @@
       const box = el('button', { type: 'button', style: `aspect-ratio:${ratio}`, onclick: () => choose(false, ([f]) => { if (f) { setPick(i, f); renderSlots(); } }) },
         picked[i] ? el('img', { src: picked[i].url, alt: `Image de la séquence ${i + 1}` }) : el('span', { textContent: '+ Image' }));
       box.setAttribute('aria-label', `Choisir l’image de la séquence ${i + 1}`);
-      return el('div', { className: 'slot' }, box, el('span', { textContent: `Séquence ${i + 1} · ${i * 10}–${i * 10 + 10} s` }),
+      const length = el('select', { onchange: () => { lengths[i] = Number(length.value); $('sAll').value = ''; renderSlots(); estimate(); $('sSlots').querySelectorAll('select')[i].focus(); } }, ...durationOptions());
+      length.value = String(lengths[i]); length.setAttribute('aria-label', `Durée de la séquence ${i + 1}`);
+      return el('div', { className: 'slot' }, box, el('span', { textContent: `Séquence ${i + 1} · ${span(lengths, i)}` }), length,
         picked[i] && button('Retirer', () => { setPick(i, null); renderSlots(); }));
     }));
+    $('sTotal').textContent = `Durée totale : ${clock(sum(chosenSeconds()))}`;
   }
   $('sMany').onclick = () => choose(true, files => {
     const free = Array.from({ length: Number($('scenes').value) }, (_, i) => i).filter(i => !picked[i]);
@@ -152,7 +167,7 @@
   async function makeVideo(id, i) {
     const s = scriptOf(id), x = s.scenes[i];
     // pas de musique par séquence : elle changerait à chaque raccord
-    const job = await api('/api/generer', { prompt: `${x.prompt}\nAucune musique : uniquement les voix prévues et les bruits de la scène.`, duration: 10, resolution: s.resolution || '720p', aspect: s.aspect || '16:9', look: s.look || 'documentaire',
+    const job = await api('/api/generer', { prompt: `${x.prompt}\nAucune musique : uniquement les voix prévues et les bruits de la scène.`, duration: seconds(x), resolution: s.resolution || '720p', aspect: s.aspect || '16:9', look: s.look || 'documentaire',
       image: x.image ? await dataUrl(x.image, s.aspect || '16:9') : null });
     await patchScene(id, i, { videoId: job.id });
   }
@@ -203,7 +218,7 @@
   }
 
   const videoOf = x => x.videoId && state.jobs.find(j => j.id === x.videoId && !['échec'].includes(j.status));
-  const fullText = s => [s.title, s.univers && `UNIVERS\n${s.univers}`, ...s.scenes.map((x, i) => `SÉQUENCE ${i + 1} (${i * 10} à ${i * 10 + 10} s) – ${x.title}\nNarration : ${x.narration}\n${x.prompt}`)].filter(Boolean).join('\n\n');
+  const fullText = s => [s.title, s.univers && `UNIVERS\n${s.univers}`, ...s.scenes.map((x, i) => `SÉQUENCE ${i + 1} (${span(s.scenes.map(seconds), i)}) – ${x.title}\nNarration : ${x.narration}\n${x.prompt}`)].filter(Boolean).join('\n\n');
 
   window.showScript = id => {
     const s = scriptOf(id);
@@ -215,7 +230,7 @@
     const missingVideos = s.scenes.map((x, i) => i).filter(i => !videoOf(s.scenes[i]));
     const ready = s.scenes.map(videoOf).filter(j => j && j.file);
     open(s.title,
-      el('p', { textContent: `${s.scenes.length} séquences de 10 s · ${s.aspect || '16:9'} · ${s.resolution || '720p'} · images : ${s.scenes.filter(x => x.image).length}, vidéos prêtes : ${ready.length}` }),
+      el('p', { textContent: `${s.scenes.length} séquences, ${clock(sum(s.scenes.map(seconds)))} · ${s.aspect || '16:9'} · ${s.resolution || '720p'} · images : ${s.scenes.filter(x => x.image).length}, vidéos prêtes : ${ready.length}` }),
       el('p', { className: 'msg batch', textContent: note }),
       written < s.scenes.length && el('p', { className: 'msg writing', textContent: writing.has(id) ? `Écriture des prompts en cours : ${written} sur ${s.scenes.length}…`
         : `${problems.has(id) ? `Écriture arrêtée : ${problems.get(id)} ` : ''}Prompts écrits : ${written} sur ${s.scenes.length}. Touchez « Terminer les prompts ».` }),
@@ -226,7 +241,7 @@
         button('1. Créer toutes les images manquantes', () => batch(id, missingImages,
           `Créer ${missingImages.length} image(s) pour environ ${prix((missingImages.length * state.imagePrice), 2)} au maximum ?`, 'Image', i => makeImage(id, i)), 'gold'),
         button('2. Générer toutes les vidéos', () => batch(id, missingVideos.filter(i => s.scenes[i].prompt),
-          `Générer ${missingVideos.length} vidéo(s) pour environ ${prix((missingVideos.length * videoCost({ resolution: s.resolution || '720p' })), 2)} ?` + (missingImages.length ? ` ${missingImages.length} séquence(s) n’ont pas d’image.` : ''), 'Vidéo', (i, say) => makeVideoAndWait(id, i, say)), 'gold'),
+          `Générer ${missingVideos.length} vidéo(s) pour environ ${prix(sum(missingVideos.map(i => videoCost({ resolution: s.resolution || '720p' }, seconds(s.scenes[i])))), 2)} ?` + (missingImages.length ? ` ${missingImages.length} séquence(s) n’ont pas d’image.` : ''), 'Vidéo', (i, say) => makeVideoAndWait(id, i, say)), 'gold'),
         button('3. Assembler le film', () => {
           if (!ready.length) return alert('Aucune vidéo prête pour le moment.');
           timeline = ready.map((j, i) => ({ kind: 'video', id: j.id, label: `Séquence ${i + 1}`, thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '' }) : el('span', { className: 'thumb', textContent: '▶' }) }));
@@ -238,13 +253,17 @@
       ...s.scenes.map((x, i) => {
         const prompt = el('textarea', { rows: 6, value: x.prompt, style: 'width:100%', placeholder: writing.has(id) ? 'Prompt en cours d’écriture…' : 'Prompt pas encore écrit : touchez « Terminer les prompts ».' }); prompt.setAttribute('aria-label', `Prompt de la séquence ${i + 1}`);
         prompt.onchange = () => patchScene(id, i, { prompt: prompt.value }).catch(e => alert(e.message));
+        const length = el('select', { onchange: () => patchScene(id, i, { duration: Number(length.value) }).then(() => { $('detail').dataset.changed = `${id}:${i}`; showScript(id); }, e => alert(e.message)) }, ...durationOptions());
+        length.value = String(seconds(x)); length.setAttribute('aria-label', `Durée de la séquence ${i + 1}`);
         const job = videoOf(x), one = (label, fn) => button(label, async e => { const b = e.target; b.disabled = true; b.textContent = 'Patientez…'; try { await fn(); showScript(id); } catch (err) { alert(err.message); b.disabled = false; b.textContent = label; } });
         return el('div', { className: 'panel', style: 'margin-top:10px' },
-          el('b', { textContent: `${i + 1}. ${x.title} (${i * 10}–${i * 10 + 10} s)` }), el('div', { textContent: x.narration }), prompt, x.prompt && sceneRewrite(id, i, prompt),
+          el('b', { textContent: `${i + 1}. ${x.title} (${span(s.scenes.map(seconds), i)})` }), el('div', { textContent: x.narration }),
+          el('label', { className: 'field' }, 'Durée de la séquence', length),
+          $('detail').dataset.changed === `${id}:${i}` && el('small', { textContent: job ? 'Durée modifiée : réécrivez le prompt si besoin, puis refaites la vidéo.' : 'Durée modifiée : réécrivez le prompt si besoin.' }), prompt, x.prompt && sceneRewrite(id, i, prompt),
           x.image && el('img', { src: x.image, alt: `Image de la séquence ${i + 1}`, loading: 'lazy' }),
           el('div', { className: 'row' }, button('🖼️ Ma galerie', () => pickImage(id, i)),
             x.prompt && one(x.image ? '✨ Refaire l’image' : '✨ Créer l’image', async () => { if (confirm(`Créer l’image pour environ ${prix(state.imagePrice, 2)} au maximum ?`)) await makeImage(id, i); }),
-            x.prompt && one(job ? 'Refaire la vidéo' : 'Générer la vidéo', async () => { if (confirm(`Générer la vidéo pour environ ${prix(videoCost({ resolution: s.resolution || '720p' }), 2)} ?`)) await makeVideo(id, i); })),
+            x.prompt && one(job ? 'Refaire la vidéo' : 'Générer la vidéo', async () => { if (confirm(`Générer la vidéo pour environ ${prix(videoCost({ resolution: s.resolution || '720p' }, seconds(x)), 2)} ?`)) await makeVideo(id, i); })),
           job && el('small', { textContent: `Vidéo : ${job.status}` }),
           job && job.file && el('video', { src: `/videos/${job.file}`, controls: true, playsInline: true, preload: 'none', poster: job.poster ? `/videos/${job.poster}` : '' }));
       }),
@@ -253,12 +272,12 @@
   };
 
   $('write').onclick = () => run($('write'), 'scriptMsg', async () => {
-    const n = Number($('scenes').value), chosen = picked.slice(0, n), auto = $('sAuto').checked;
+    const n = Number($('scenes').value), chosen = picked.slice(0, n), durations = chosenSeconds(), auto = $('sAuto').checked;
     const toCreate = auto ? chosen.filter(p => !p).length : 0;
     if (toCreate && !confirm(`Après les prompts, créer ${toCreate} image(s) pour environ ${prix((toCreate * state.imagePrice), 2)} au maximum ?`)) return '';
     const say = t => { $('scriptMsg').textContent = t; };
     say('Écriture du plan…');
-    const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: n, aspect: $('sAspect').value, look: lookFor($('type').value) });
+    const s = await api('/api/scenario', { subject: $('subject').value, type: $('type').value, scenes: n, durations, aspect: $('sAspect').value, look: lookFor($('type').value) });
     await api('/api/scenario/sequence', { id: s.id, index: 0, resolution: $('sResolution').value });
     await load();
     let problem = ''; const refused = [];

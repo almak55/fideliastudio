@@ -213,6 +213,7 @@ dialog.full>*{flex:none}
 #agentForm{position:sticky;bottom:0;z-index:3;padding:12px;gap:8px}#agentInput{width:100%;box-sizing:border-box;font:inherit;resize:vertical}#agentThumb{height:64px;border-radius:8px}
 #agentForm .msg:empty{display:none}.agent-clip{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #3a4256;border-radius:10px;cursor:pointer;position:relative}.agent-clip input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
 .rewrite input{flex:1 1 220px;min-width:0;min-height:44px;font:inherit;padding:0 12px}#sRewriteMsg:empty{display:none}
+.slot select{width:100%;min-height:40px}#sTotal{margin:4px 0;color:#f6c760;font-weight:600}
 </style></head><body>
 <aside>
   <img src="/img/logo.jpg" alt="FideliA Studio AI, de l'imagination au cinéma">
@@ -283,12 +284,14 @@ dialog.full>*{flex:none}
       <p class="msg" id="sRewriteMsg" role="status"></p>
       <div class="row">
         <label class="field">Type de vidéo <select id="type" aria-label="Type"><option value="documentaire">Documentaire</option><option value="film">Film</option><option value="serie">Série</option><option value="reportage">Reportage</option><option value="publicite">Spot publicitaire</option><option value="dessin">Dessin animé</option><option value="evenement">Événement</option><option value="scenario">Scénario libre</option></select></label>
-        <label class="field">Durée totale <select id="scenes" aria-label="Durée totale"><option value="3">30 s (3 séquences)</option><option value="6" selected>1 min (6 séquences)</option><option value="12">2 min (12 séquences)</option><option value="18">3 min (18 séquences)</option><option value="30">5 min (30 séquences)</option></select></label>
+        <label class="field">Nombre de séquences <select id="scenes" aria-label="Nombre de séquences"></select></label>
         <label class="field">Format <select id="sAspect" aria-label="Format"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select></label>
         <label class="field">Qualité <select id="sResolution" aria-label="Qualité"><option>720p</option><option value="1080p">1080p (agrandi)</option><option>480p</option></select></label>
         <label class="field">Ambiance <select id="sLook" aria-label="Style"></select></label>
       </div>
-      <h3 class="step">Images des séquences <small>(une par tranche de 10 s, facultatif)</small></h3>
+      <h3 class="step">Séquences : durée et image <small>(3 à 15 s chacune, image facultative)</small></h3>
+      <div class="row"><label class="field">Même durée pour toutes <select id="sAll" aria-label="Même durée pour toutes les séquences"></select></label></div>
+      <p id="sTotal" role="status"></p>
       <div class="row"><button type="button" id="sMany">🖼️ Ajouter plusieurs images d’un coup</button></div>
       <div id="sSlots" class="slots"></div>
       <label class="check"><input type="checkbox" id="sAuto"> ✨ Créer avec l’IA les images manquantes</label>
@@ -690,7 +693,7 @@ const MODES = [['doc', 'Documentaire IA', 'Réalisez des documentaires percutant
 for (const box of document.querySelectorAll('.modes')) for (const [img, title, text, type] of MODES)
   box.append(el('button', { type: 'button', className: 'card', onclick: () => {
       if (type === 'serie') go('series'); else if (type === 'clip') go('clip'); else if (!type) go('video');
-      else { $('type').value = type; if (type === 'publicite') $('scenes').value = '3'; go('scenario'); } // un spot est court : 30 s proposées
+      else { $('type').value = type; if (type === 'publicite') { $('scenes').value = '3'; $('scenes').dispatchEvent(new Event('change')); } go('scenario'); } // un spot est court : 30 s proposées
     } },
     el('img', { src: `/img/${img}.jpg`, alt: '' }), el('span', {}, el('b', { textContent: title }), el('small', { textContent: text }))));
 
