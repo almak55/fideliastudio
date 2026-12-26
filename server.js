@@ -1679,7 +1679,7 @@ http.createServer(async (req, res) => {
       if (PUBLIC.has(req.url)) return await comptes.run(null, () => serve(req, res, send));
       const user = await comptes.authenticate(req);
       if (!user) {
-        if (req.url === '/') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
+        if (req.url === '/' || req.url === '/admin') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
         return send(401, { error: 'Session expirée, reconnectez-vous.' });
       }
       if (admin.settings.maintenance && !user.admin) {
