@@ -369,7 +369,7 @@ async function createImage({ prompt, aspect, look = 'chaud' }) {
     const r = await fetch(OPENAI_URL + '/images/generations', {
       method: 'POST', headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: OPENAI_MODEL, quality: 'medium', output_format: 'jpeg', size: proSize(...aspect.split(':').map(Number), 1024 * 1024),
-        prompt: `Photographie réaliste, première image d’une séquence vidéo. ${stillPrompt(prompt).slice(0, 3000)} ${LOOKS[look]} Une seule photo plein cadre montrant un seul instant : ni planche, ni bandes, ni collage, ni vignettes, ni texte, ni chiffres, ni logo.` }),
+        prompt: `${look === 'dessin' ? 'Illustration de dessin animé' : 'Photographie réaliste'}, première image d’une séquence vidéo. ${stillPrompt(prompt).slice(0, 3000)} ${LOOKS[look]} Une seule ${look === 'dessin' ? 'image' : 'photo'} plein cadre montrant un seul instant : ni planche, ni bandes, ni collage, ni vignettes, ni texte, ni chiffres, ni logo.` }),
       signal: AbortSignal.timeout(300000),
     });
     const text = await r.text();
@@ -451,7 +451,7 @@ async function enrich({ request, duration, look, aspect }) {
   const data = await xai('/chat/completions', {
     model: TEXT_MODEL,
     messages: [
-      { role: 'system', content: DIRECTOR },
+      { role: 'system', content: director(look) },
       { role: 'user', content: `Durée : ${Number(duration) || 6} secondes. Format : ${knownAspect(aspect) ? aspect : '16:9'}. Style : ${style || 'libre'}\nDemande : ${request.trim().slice(0, 2000)}` },
     ],
   });
@@ -469,6 +469,7 @@ const LOOKS = {
   reportage: 'Style reportage de terrain, caméra à l’épaule, lumière du jour, rendu authentique.',
   noir: 'Style film noir, noir et blanc très contrasté, ombres profondes.',
   archive: 'Aspect film d’archive, grain visible, couleurs passées.',
+  dessin: 'Dessin animé en couleurs vives, personnages originaux aux traits nets et expressifs, décors peints, animation fluide ; rien de photoréaliste.',
   aucun: '',
 };
 
@@ -486,7 +487,13 @@ const voiceStore = store('voix');
 const voices = voiceStore.list;
 const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo'];
 const VOICE_RATE = 0.000015; // $ par caractère (15 $ par million)
-const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée' };
+const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée', publicite: 'un spot publicitaire', dessin: 'un dessin animé' };
+const TYPE_RULES = {
+  publicite: ' C’est un spot publicitaire : une accroche dès la première séquence, le produit ou le service clairement mis en valeur, et un appel à l’action à la fin. N’invente ni prix, ni promotion, ni qualité que la demande ne donne pas.',
+  dessin: ' C’est un dessin animé : personnages originaux (jamais de personnages de films, de séries ou de jeux existants), décors dessinés ; "univers" précise le style graphique, identique partout.',
+};
+// pour un dessin animé, la consigne de rendu photoréaliste du réalisateur est remplacée
+const director = look => look === 'dessin' ? DIRECTOR.replace('rendu photoréaliste', 'rendu de dessin animé, jamais photoréaliste') : DIRECTOR;
 
 // scénario en deux temps : le plan d'abord (univers, narration), puis les prompts par lots de 6 séquences
 // un modèle laisse parfois un vrai saut de ligne à l'intérieur d'un texte : JSON.parse le refuse
@@ -514,7 +521,7 @@ async function writeScript({ subject, type, scenes, aspect = '16:9', look = 'doc
   if (!Number.isInteger(count) || count < 2 || count > 30) throw fail('Nombre de séquences : 2 à 30.');
   if (!knownAspect(aspect) || !Object.hasOwn(LOOKS, look)) throw fail('Format ou style inconnu.');
   if (!KEY) throw fail('Clé Grok absente : scénario impossible.');
-  const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion. Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur) et les dialogues. "son" décrit les bruits et l'ambiance sonore, sans musique : quand un bruit ou une ambiance se poursuit d'une séquence à la suivante (même lieu, même action), reprends exactement les mêmes mots et précise qu'il continue. Si la demande contient déjà un scénario ou un découpage, suis-le fidèlement : recopie mot pour mot ses narrations et ses répliques, avec le nom de qui parle, sans rien ajouter ni raccourcir. "dialogues" reste vide quand aucune réplique n'est prévue. N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":"","dialogues":"","son":""}]}`, subject);
+  const out = await askJson(`Tu écris le plan de ${TYPES[type]} d’une durée totale de ${count * 10} secondes, soit exactement ${count} séquences de 10 secondes, avec un début, un développement et une conclusion.${TYPE_RULES[type] || (look === 'dessin' ? TYPE_RULES.dessin : '')} Respecte toutes les précisions de la demande. "univers" décrit en détail ce qui doit rester identique d'une séquence à l'autre : chaque personnage (âge, visage, coiffure, vêtements), les lieux, l'époque, le style. Pour chaque séquence : un titre court, un résumé de l'image, et la narration en français (22 mots au plus, un seul narrateur) et les dialogues. "son" décrit les bruits et l'ambiance sonore, sans musique : quand un bruit ou une ambiance se poursuit d'une séquence à la suivante (même lieu, même action), reprends exactement les mêmes mots et précise qu'il continue. Si la demande contient déjà un scénario ou un découpage, suis-le fidèlement : recopie mot pour mot ses narrations et ses répliques, avec le nom de qui parle, sans rien ajouter ni raccourcir. "dialogues" reste vide quand aucune réplique n'est prévue. N'invente ni fait, ni chiffre, ni citation sur des personnes ou des événements réels. Réponds uniquement en JSON : {"titre":"","univers":"","scenes":[{"titre":"","resume":"","narration":"","dialogues":"","son":""}]}`, subject);
   if (!Array.isArray(out.scenes) || !out.scenes.length) throw fail('Scénario vide, réessayez.', 502);
   const item = { id: Date.now().toString(36), day: today(), ...comptes.mark(), type, aspect, look, subject, title: String(out.titre || subject).slice(0, 120), univers: String(out.univers || '').slice(0, 4000),
     scenes: out.scenes.slice(0, count).map(x => ({ title: String(x?.titre || ''), summary: String(x?.resume || ''), narration: String(x?.narration || ''), dialogues: String(x?.dialogues || '').slice(0, 1000), sound: String(x?.son || '').slice(0, 500), prompt: '' })) };
@@ -535,7 +542,7 @@ async function detailScript({ id }) {
 }
 
 async function writePrompt(item, x, i) {
-  const system = `${DIRECTOR}
+  const system = `${director(item.look)}
 
 Ici tu écris 1 prompt, pour la séquence ${i + 1} sur ${item.scenes.length}, de 10 secondes. Le prompt suit les rubriques ci-dessus (200 mots au plus) et se suffit à lui-même : redis l'apparence complète des personnages et des lieux présents, d'après l'univers, sans écrire « comme précédemment ». La narration est ajoutée au montage : aucune voix dans la vidéo et « Aucun dialogue », sauf si la demande prévoit des dialogues. Quand une image est jointe, elle est la première image de la vidéo : décris les personnes, les vêtements et le décor tels qu'ils y apparaissent (ils priment sur l'univers) et fais partir l'action de là. Jamais de musique dans la vidéo : une seule musique est ajoutée au montage pour tout le film. Dans la rubrique SON, un bruit qui se poursuit avec la séquence voisine est décrit avec les mêmes mots, audible dès la première seconde s'il vient de la précédente, et jusqu'à la dernière s'il continue ensuite. Réponds uniquement en JSON : {"prompts":[""]}`;
   const text = `Demande : ${item.subject}\n\nUnivers : ${item.univers}\n\nStyle : ${LOOKS[item.look] || 'libre'} Format : ${item.aspect}.\n\nSéquence à écrire :\n${i + 1}. ${x.title} — ${x.summary} (narration : ${x.narration})${x.dialogues ? ` Répliques, à recopier mot pour mot : ${x.dialogues}` : ''}${[['Bruits de la séquence précédente', item.scenes[i - 1]], ['Bruits de cette séquence', x], ['Bruits de la séquence suivante', item.scenes[i + 1]]].map(([label, s]) => s?.sound ? `\n${label} : ${s.sound}` : '').join('')}`;
