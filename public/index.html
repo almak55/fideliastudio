@@ -32,7 +32,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
 .hero>img{position:absolute;right:0;top:0;width:68%;height:100%;object-fit:cover}
 .hero>div:first-of-type{position:absolute;inset:0;background:linear-gradient(90deg,#12101f 33%,rgba(18,16,31,.6) 50%,transparent 68%)}
 .hero .text{position:relative;padding:28px 36px;max-width:560px;text-shadow:0 2px 8px #000}
-.hero h1{margin:8px 0 14px}.hero h1 img{display:block;width:100%;height:auto;border-radius:12px}
+.hero h1{margin:0 0 6px}.hero h1 img{display:block;width:100%;height:auto;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent),linear-gradient(transparent,#000 24%,#000 80%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent),linear-gradient(transparent,#000 24%,#000 80%,transparent);-webkit-mask-composite:source-in;mask-composite:intersect}
 .hero p{font-size:17px;margin:0 0 14px}
 .hero .types{display:flex;gap:10px;margin:0 0 16px}
 .hero .types button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:118px;padding:10px 8px 8px;border-radius:14px;border:1px solid transparent;background:linear-gradient(180deg,#222a3f,#0d1019) padding-box,linear-gradient(135deg,#ffe9a8,#8a6420 30%,#2a3040 60%,#c8922f) border-box;box-shadow:0 8px 18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.1);color:#fff;font-weight:700;white-space:nowrap;text-shadow:none;cursor:pointer;transition:transform .2s,box-shadow .2s}
@@ -68,7 +68,7 @@ audio{width:100%}
   aside{width:100%;display:none}body.open aside{display:block}
   aside img{max-width:260px;margin:auto}
   #menu{display:flex}main{padding:0 12px 24px}#budget{margin-left:0}
-  .hero{display:block}.hero>img{position:static;width:100%;height:170px;display:block}.hero>div:first-of-type{display:none}.hero .text{padding:18px}.hero .types{gap:8px}.hero .types button{flex:1;min-width:0;font-size:13px}.hero h1{margin:8px -18px 14px}.hero h1 img{border-radius:0}
+  .hero{display:block}.hero>img{position:static;width:100%;height:240px;display:block;-webkit-mask-image:linear-gradient(#000 45%,transparent);mask-image:linear-gradient(#000 45%,transparent)}.hero>div:first-of-type{display:none}.hero .text{padding:18px}.hero .types{gap:8px}.hero .types button{flex:1;min-width:0;font-size:13px}.hero h1{margin:-92px -18px 0}.hero h1 img{-webkit-mask-image:linear-gradient(transparent,#000 36%,#000 80%,transparent);mask-image:linear-gradient(transparent,#000 36%,#000 80%,transparent)}
 }
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:20px 10px;border-radius:14px;cursor:pointer;border:1px solid transparent;background:linear-gradient(180deg,#1d2334,#10131d) padding-box,linear-gradient(135deg,#ffe9a8,#8a6420 30%,#2a3040 60%,#c8922f) border-box;box-shadow:0 8px 20px rgba(0,0,0,.45);transition:transform .2s,box-shadow .2s}
@@ -192,7 +192,6 @@ dialog.full>*{flex:none}
     <div class="hero">
       <img src="/img/hero.jpg" alt=""><div></div>
       <div class="text">
-        <div style="font-size:26px;font-weight:700">Bienvenue sur</div>
         <h1><img src="/img/banniere.jpg" width="1280" height="579" alt="FideliA Studio AI"></h1>
         <p>Votre studio de production audiovisuelle propulsé par l'intelligence artificielle.</p>
         <div class="types">
