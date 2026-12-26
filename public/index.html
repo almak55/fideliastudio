@@ -275,7 +275,7 @@ dialog.full>*{flex:none}
     <div class="panel">
       <textarea id="subject" rows="9" maxlength="8000" placeholder="Le thème et toutes vos précisions : sujet, personnages, lieux, époque, ton, déroulement, message final, dialogues éventuels…" aria-label="Thème et précisions"></textarea>
       <div class="row">
-        <label class="field">Type de vidéo <select id="type" aria-label="Type"><option value="documentaire">Documentaire</option><option value="film">Film</option><option value="serie">Série</option><option value="reportage">Reportage</option><option value="publicite">Spot publicitaire</option><option value="dessin">Dessin animé</option><option value="scenario">Scénario libre</option></select></label>
+        <label class="field">Type de vidéo <select id="type" aria-label="Type"><option value="documentaire">Documentaire</option><option value="film">Film</option><option value="serie">Série</option><option value="reportage">Reportage</option><option value="publicite">Spot publicitaire</option><option value="dessin">Dessin animé</option><option value="evenement">Événement</option><option value="scenario">Scénario libre</option></select></label>
         <label class="field">Durée totale <select id="scenes" aria-label="Durée totale"><option value="3">30 s (3 séquences)</option><option value="6" selected>1 min (6 séquences)</option><option value="12">2 min (12 séquences)</option><option value="18">3 min (18 séquences)</option><option value="30">5 min (30 séquences)</option></select></label>
         <label class="field">Format <select id="sAspect" aria-label="Format"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select></label>
         <label class="field">Qualité <select id="sResolution" aria-label="Qualité"><option>720p</option><option value="1080p">1080p (agrandi)</option><option>480p</option></select></label>
@@ -679,7 +679,7 @@ const MODES = [['doc', 'Documentaire IA', 'Réalisez des documentaires percutant
   ['serie', 'Série IA', 'Produisez vos séries et mini-séries.', 'serie'], ['reportage', 'Reportage IA', 'Générez des reportages d\'actualité et des enquêtes.', 'reportage'],
   ['video', 'Vidéo IA (Prompt)', 'Transformez vos idées en vidéos en quelques clics.', null], ['scenario', 'Scénario IA', 'Écrivez des scénarios professionnels avec l\'IA.', 'scenario'],
   ['pub', 'Spot publicitaire', 'Mettez en valeur un produit ou un service.', 'publicite'], ['dessin', 'Dessins animés', 'Donnez vie à des personnages dessinés.', 'dessin'],
-  ['clipvideo', 'Clip vidéo', 'Mettez votre chanson en images.', 'clip']];
+  ['clipvideo', 'Clip vidéo', 'Mettez votre chanson en images.', 'clip'], ['evenement', 'Événements', 'Mariages, anniversaires et fêtes en vidéo.', 'evenement']];
 for (const box of document.querySelectorAll('.modes')) for (const [img, title, text, type] of MODES)
   box.append(el('button', { type: 'button', className: 'card', onclick: () => {
       if (type === 'serie') go('series'); else if (type === 'clip') go('clip'); else if (!type) go('video');

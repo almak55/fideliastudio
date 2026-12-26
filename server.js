@@ -487,8 +487,9 @@ const voiceStore = store('voix');
 const voices = voiceStore.list;
 const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo'];
 const VOICE_RATE = 0.000015; // $ par caractère (15 $ par million)
-const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée', publicite: 'un spot publicitaire', dessin: 'un dessin animé' };
+const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée', publicite: 'un spot publicitaire', dessin: 'un dessin animé', evenement: 'une vidéo d’événement (mariage, anniversaire, fête ou hommage)' };
 const TYPE_RULES = {
+  evenement: ' C’est la vidéo d’un événement : un fil chaleureux avec les moments forts et une conclusion émouvante. N’invente ni nom, ni date, ni lieu que la demande ne donne pas.',
   publicite: ' C’est un spot publicitaire : une accroche dès la première séquence, le produit ou le service clairement mis en valeur, et un appel à l’action à la fin. N’invente ni prix, ni promotion, ni qualité que la demande ne donne pas.',
   dessin: ' C’est un dessin animé : personnages originaux (jamais de personnages de films, de séries ou de jeux existants), décors dessinés ; "univers" précise le style graphique, identique partout.',
 };
