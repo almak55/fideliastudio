@@ -1599,8 +1599,8 @@ const SESSION_DAYS = 30;
 const failures = new Map();
 // lisibles sans connexion : nécessaires à l'installation sur le téléphone
 const PUBLIC = new Set(['/img/logo.jpg', '/manifest.webmanifest', '/img/icon-180.png', '/img/icon-192.png', '/img/icon-512.png',
-  '/mentions-legales', '/cgu', '/cgv']);
-const LEGAL = { '/mentions-legales': 'mentions', '/cgu': 'cgu', '/cgv': 'cgv' };
+  '/mentions-legales', '/cgu', '/cgv', '/confidentialite']);
+const LEGAL = { '/mentions-legales': 'mentions', '/cgu': 'cgu', '/cgv': 'cgv', '/confidentialite': 'confidentialite' };
 const hash = s => crypto.createHash('sha256').update(s).digest();
 const sign = expiry => crypto.createHmac('sha256', hash('session:' + PASSWORD)).update(String(expiry)).digest('hex');
 const sessionCookie = (value, maxAge) => `session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${process.env.RENDER ? '; Secure' : ''}`;
@@ -1621,7 +1621,7 @@ a{color:#f6c760}button{border:1px solid #fff0b8;background:linear-gradient(180de
 <input type="hidden" name="username" value="fidelia" autocomplete="username">
 <label for="password">Mot de passe</label><div class="field"><input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required autofocus>
 <button type="button" id="eye" aria-label="Afficher le mot de passe" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M4 4l16 16" style="display:none"/></svg></button></div>
-<button>Se connecter</button><p>${message}</p><nav style="font-size:13px;text-align:center"><a href="/mentions-legales">Mentions légales</a> · <a href="/cgu">CGU</a> · <a href="/cgv">CGV</a></nav></form>
+<button>Se connecter</button><p>${message}</p><nav style="font-size:13px;text-align:center"><a href="/mentions-legales">Mentions légales</a> · <a href="/cgu">CGU</a> · <a href="/cgv">CGV</a> · <a href="/confidentialite">Confidentialité</a></nav></form>
 <script>const eye=document.getElementById('eye'),field=document.getElementById('password');
 eye.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';eye.setAttribute('aria-pressed',show);eye.setAttribute('aria-label',show?'Masquer le mot de passe':'Afficher le mot de passe');document.getElementById('slash').style.display=show?'':'none'};
 field.form.onsubmit=()=>{field.type='password'};</script></body></html>`;
