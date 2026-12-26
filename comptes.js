@@ -10,7 +10,7 @@ const SESSION_DAYS = 30;
 const PASSWORD_MIN = 10;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-module.exports = ({ env, fail, page, purge, settings }) => {
+module.exports = ({ env, fail, page, purge, settings, closing }) => {
   const base = String(env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const publishable = String(env.SUPABASE_PUBLISHABLE_KEY || '').trim(), secret = String(env.SUPABASE_SECRET_KEY || '').trim();
   const enabled = !!(base && publishable && secret);
@@ -267,6 +267,7 @@ module.exports = ({ env, fail, page, purge, settings }) => {
   // suppression définitive : fichiers, puis compte
   async function erase(id) {
     if (lists.some(([, list]) => list().some(x => x.owner === id && x.status === 'en cours' && !x.deleted))) throw fail('Une création est en cours : attendez qu’elle se termine.');
+    await closing?.(id); // abonnement arrêté avant tout
     purge(id);
     await call(`/auth/v1/admin/users/${id}`, { method: 'DELETE' });
     profiles.delete(id);

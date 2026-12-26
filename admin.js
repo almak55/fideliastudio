@@ -251,5 +251,5 @@ module.exports = ({ env, data, comptes, fail, clean, items, purge, onSettings })
     return route(method === 'POST' ? body || {} : url);
   }
 
-  return { settings, handle, forgetRecipient };
+  return { settings, handle, forgetRecipient, mail: { ready: () => mailReady, send: sendMail } };
 };

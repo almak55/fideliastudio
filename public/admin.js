@@ -122,11 +122,15 @@ async function fill(box, a, settings) {
 
 // ---------- ventes ----------
 async function sales() {
-  const [{ sales: all }, { accounts: people }] = await Promise.all([api('/api/admin/ventes'), api('/api/admin/comptes')]);
+  const [{ sales: all }, { accounts: people }, { withdrawals }] = await Promise.all([api('/api/admin/ventes'), api('/api/admin/comptes'), api('/api/admin/retractations')]);
+  const money = (v, devise) => `${number(v)} ${devise === 'EUR' ? '€' : devise === 'USD' ? '$' : devise === 'XAF' || devise === 'XOF' ? 'FCFA' : devise}`;
   const email = new Map(people.map(a => [a.id, a.email]));
   return [card('Paiements enregistrés', ...(all.length ? all.map(v => line(`${date(v.cree_le)} · ${email.get(v.user_id) || 'compte supprimé'} · ${v.moyen} · ${v.credits} crédits`,
-    `${number(v.montant)} ${v.devise === 'EUR' ? '€' : v.devise === 'USD' ? '$' : 'FCFA'}`)) : [muted('Aucun paiement. Ouvrez un compte pour en enregistrer un.')])),
-    card('Paiement en ligne', muted('Carte bancaire (Stripe), PayPal et Mobile Money (PawaPay) seront branchés quand vos comptes marchands seront prêts. En attendant, saisissez ici les paiements reçus.'))];
+    money(v.montant, v.devise))) : [muted('Aucun paiement. Ouvrez un compte pour en enregistrer un.')])),
+    card('Rétractations', muted('Remboursez chez le prestataire (Stripe, PayPal ou PawaPay), retirez les crédits non utilisés dans le compte, puis marquez la demande traitée.'),
+      ...(withdrawals.length ? withdrawals.map(w => el('div', { className: 'account' },
+        line(`${date(w.asked)} · ${w.email} · ${w.label} · ${w.moyen}`, money(w.amount, w.currency)), muted(`Référence : ${w.ref}`),
+        w.done ? muted(`Traitée le ${date(w.done)}`) : action('Marquer traitée', async () => { await api('/api/admin/retractation', { ref: w.ref }); await show('ventes'); }))) : [muted('Aucune demande.')]))];
 }
 
 // ---------- messages ----------

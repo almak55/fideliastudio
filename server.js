@@ -28,7 +28,7 @@ const IMAGE_FEE = 0.01;
 const PASSWORD = process.env.APP_PASSWORD || '';
 if (PASSWORD && PASSWORD.length < 12) throw new Error('APP_PASSWORD : 12 caractères minimum.');
 // comptes clients (Supabase) : ils remplacent le mot de passe unique dès que les clés sont en place
-const comptes = require('./comptes')({ env: process.env, fail: (...a) => fail(...a), page: (...a) => loginPage(...a), purge: id => purge(id), settings: () => admin.settings });
+const comptes = require('./comptes')({ env: process.env, fail: (...a) => fail(...a), page: (...a) => loginPage(...a), purge: id => purge(id), settings: () => admin.settings, closing: id => paiements.closeAccount(id) });
 if (process.env.RENDER && !PASSWORD && !comptes.enabled) throw new Error('APP_PASSWORD est obligatoire en ligne.');
 const DATA = process.env.DATA_DIR || __dirname; // disque persistant en ligne
 const VIDEOS = path.join(DATA, 'videos');
@@ -1635,6 +1635,8 @@ function sendVideo(req, res, file, type = 'video/mp4') {
 const admin = require('./admin')({ env: process.env, data: DATA, comptes, fail, clean, purge: id => purge(id),
   items: () => STORES.filter(([name]) => name !== 'scenarios' && name !== 'series').map(([name, list]) => [name, list()]),
   onSettings: s => { DAILY_CAP = s.plafondJour ?? DEFAULT_CAP; editor.setClientQuota(s.quotaClientMo); } });
+// achat de crédits et abonnement
+const paiements = require('./paiements')({ env: process.env, data: DATA, comptes, fail, mail: admin.mail });
 // ce que les comptes suivent : débits, solde et suppression d'un compte
 const STORES = [
   ['video', () => jobs, save, VIDEOS], ['photo', () => photos, savePhotos, PHOTOS], ['voix', () => voices, voiceStore.save, voiceStore.folder],
@@ -1675,17 +1677,20 @@ http.createServer(async (req, res) => {
   };
   try {
     if (req.url === '/sante') return send(200, { ok: true, version: String(process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7) });
+    // Stripe n'a pas de session : sa signature fait foi (accepté même en maintenance)
+    if (req.url === '/webhooks/stripe' && req.method === 'POST') return await paiements.webhook(req, res);
     if (comptes.enabled) {
+      const page = req.url.split('?')[0]; // au retour d'un paiement, l'adresse porte des paramètres
       if (await comptes.route(req, res)) return;
       if (PUBLIC.has(req.url)) return await comptes.run(null, () => serve(req, res, send));
       const user = await comptes.authenticate(req);
       if (!user) {
-        if (req.url === '/' || req.url === '/admin') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
+        if (page === '/' || page === '/admin') { res.writeHead(303, { Location: '/connexion' }); return res.end(); }
         return send(401, { error: 'Session expirée, reconnectez-vous.' });
       }
       if (admin.settings.maintenance && !user.admin) {
         const message = admin.settings.message || 'L’application revient très vite.';
-        if (req.url === '/') return send(503, maintenancePage(message), 'text/html; charset=utf-8');
+        if (page === '/') return send(503, maintenancePage(message), 'text/html; charset=utf-8');
         return send(503, { error: `Maintenance en cours. ${message}` });
       }
       if (req.url === '/api/etat') res.setHeader('Set-Cookie', comptes.session(user)); // prolonge la session à chaque visite
@@ -1719,6 +1724,11 @@ async function serve(req, res, send) {
       if (comptes.enabled) {
         if (url.pathname === '/api/compte/supprimer') { const out = await comptes.remove(body); res.setHeader('Set-Cookie', comptes.logout()); return send(200, out); }
         if (url.pathname === '/api/compte/preferences') return send(200, await comptes.preferences(body));
+        if (url.pathname === '/api/paiement/commander') return send(200, await paiements.order(body));
+        if (url.pathname === '/api/paiement/verifier') return send(200, await paiements.verify(body));
+        if (url.pathname === '/api/paiement/resilier') return send(200, await paiements.cancel());
+        if (url.pathname === '/api/paiement/retracter') return send(200, await paiements.withdraw(body));
+        if (url.pathname === '/api/admin/retractation' && comptes.current().admin) return send(200, paiements.withdrawalDone(body));
         if (url.pathname.startsWith('/api/admin/')) return send(200, await admin.handle('POST', url, body));
       }
       if (url.pathname === '/api/enrichir') return send(200, await enrich(body));
@@ -1756,6 +1766,8 @@ async function serve(req, res, send) {
     if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: comptes.paying() ? 0 : spentToday(), account: comptes.current() && comptes.summary(), announce: comptes.enabled ? admin.settings.annonce : '', closed: comptes.paying() ? admin.settings.fermees : [], rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(shown), scripts: scripts.list.filter(shown), voices: voices.filter(shown), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(shown), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(shown), series: series.list.filter(shown), seriesInfo: series.info, montageReady: HAS_FFMPEG, media: editor.list().filter(shown), mediaUsage: editor.usage(), transcripts: subtitling.list(), sttPrice: subtitling.price, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(shown).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (comptes.enabled && url.pathname === '/api/compte') return send(200, await comptes.account());
+    if (comptes.enabled && url.pathname === '/api/paiement') return send(200, paiements.offer());
+    if (comptes.enabled && url.pathname === '/api/admin/retractations' && comptes.current().admin) return send(200, paiements.withdrawals());
     if (comptes.enabled && url.pathname.startsWith('/api/admin/')) return send(200, await admin.handle('GET', url));
     if (comptes.enabled && ['/admin', '/admin.js'].includes(url.pathname)) {
       if (!comptes.current()?.admin) { res.writeHead(303, { Location: '/' }); return res.end(); }
