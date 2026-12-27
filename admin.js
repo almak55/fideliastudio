@@ -118,8 +118,10 @@ module.exports = ({ env, data, comptes, fail, clean, items, conso, purge, onSett
     const count = test => people.filter(test).length;
     const day = n => new Date(Date.now() - n * 86400e3).toLocaleDateString('fr-CA');
     const spend = { jour: 0, semaine: 0, mois: 0 }, creations = {};
+    const jours = new Map(Array.from({ length: 30 }, (_, i) => [day(29 - i), 0]));
     for (const [name, list] of items()) {
       for (const x of list) {
+        if (jours.has(x.day)) jours.set(x.day, jours.get(x.day) + (x.cost || 0));
         if (x.day >= day(0)) spend.jour += x.cost || 0;
         if (x.day >= day(6)) spend.semaine += x.cost || 0;
         if (x.day >= day(29)) { spend.mois += x.cost || 0; creations[name] = (creations[name] || 0) + 1; }
@@ -132,6 +134,10 @@ module.exports = ({ env, data, comptes, fail, clean, items, conso, purge, onSett
       comptes: { total: people.length, nouveaux7: count(a => since(a.cree_le) <= 7), actifs1: count(a => since(a.vu_le) <= 1), actifs7: count(a => since(a.vu_le) <= 7),
         actifs30: count(a => since(a.vu_le) <= 30), pro: count(a => SEGMENTS.pro[1](a)), suspendus: count(a => a.bloque), credits: people.reduce((s, a) => s + Math.max(0, a.credits), 0) },
       depenses: spend, creations, ventes30: revenue,
+      jours: [...jours].map(([jour, cout]) => ({ jour, cout: Math.round(cout * 10000) / 10000 })),
+      plafond: settings.plafondJour ?? (Number(env.PLAFOND_JOUR_USD) || 21),
+      etat: { maintenance: settings.maintenance, inscriptions: settings.inscriptions, annonce: !!settings.annonce },
+      services: conso().summary().services, seuil: conso().summary().seuil,
     };
   }
 

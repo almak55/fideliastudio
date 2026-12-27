@@ -1689,6 +1689,7 @@ for (const [name, list, persist] of STORES) comptes.track(name, list, persist);
 // suivi de la consommation par service, pour le tableau de bord
 const conso = require('./conso')({ file: path.join(DATA, 'consommation.json'), today, fail, mail: admin.mail, adminEmail: String(process.env.ADMIN_EMAIL || '').trim(), elevenKey: ELEVEN_KEY,
   urls: { xai: BASE, openai: OPENAI_URL, gemini: GEMINI_URL, elevenlabs: ELEVEN_URL, ace: ACE_URL, fal: FAL_URL },
+  keys: { xai: !!KEY, openai: !!OPENAI_KEY, gemini: !!GEMINI_KEY, elevenlabs: !!ELEVEN_KEY, ace: !!ACE_KEY, fal: !!FAL_KEY },
   stores: () => STORES.map(([name, list]) => [name, list()]) });
 
 // compte supprimé : fichiers et textes effacés ; seuls restent les coûts, pour le plafond et les comptes

@@ -21,7 +21,7 @@ function providerOf(store, x) {
   return null;
 }
 
-module.exports = function conso({ file, urls, stores, today, fail, elevenKey, mail, adminEmail }) {
+module.exports = function conso({ file, urls, keys = {}, stores, today, fail, elevenKey, mail, adminEmail }) {
   let data = { days: {}, soldes: {}, seuil: 5 };
   try { data = { ...data, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { /* premier démarrage */ }
   let timer;
@@ -66,7 +66,7 @@ module.exports = function conso({ file, urls, stores, today, fail, elevenKey, ma
       const s = data.soldes[id];
       const reste = s ? Math.round((s.montant - (spent[id].total - s.base)) * 100) / 100 : null;
       return { id, nom, jour: spent[id].jour, semaine: spent[id].semaine, mois: spent[id].mois, ...calls,
-        solde: reste, depuis: s?.jour || null, bas: reste !== null && reste <= data.seuil };
+        solde: reste, plein: s ? Math.max(s.plein ?? s.montant, reste, 0) : null, cle: keys[id] !== false, depuis: s?.jour || null, bas: reste !== null && reste <= data.seuil };
     });
     return { services, seuil: data.seuil, alerteMail: mail.ready() && !!adminEmail, depuis: Object.keys(data.days).sort()[0] || null };
   }
@@ -84,8 +84,10 @@ module.exports = function conso({ file, urls, stores, today, fail, elevenKey, ma
       else {
         if (!['solde', 'recharge'].includes(mode) || String(montant ?? '').trim() === '' || !(v >= 0 && v <= 1e6)) throw fail('Indiquez un montant en dollars.');
         const old = data.soldes[service];
-        data.soldes[service] = mode === 'recharge' && old ? { ...old, montant: old.montant + v, jour: today(), prevenu: false }
-          : { montant: v, base: spending()[service].total, jour: today() };
+        const total = spending()[service].total;
+        // « plein » : ce qui restait juste après la dernière saisie, repère de la jauge
+        data.soldes[service] = mode === 'recharge' && old ? { ...old, montant: old.montant + v, plein: Math.max(0, old.montant - (total - old.base)) + v, jour: today(), prevenu: false }
+          : { montant: v, base: total, plein: v, jour: today() };
       }
     }
     write();
@@ -118,6 +120,6 @@ module.exports = function conso({ file, urls, stores, today, fail, elevenKey, ma
     } catch { return { erreur: 'ElevenLabs ne répond pas.' }; }
   }
 
-  return { report: async () => ({ ...report(), elevenlabs: await elevenQuota() }), setBalance: async body => ({ ...setBalance(body), elevenlabs: await elevenQuota() }) };
+  return { summary: () => report(), report: async () => ({ ...report(), elevenlabs: await elevenQuota() }), setBalance: async body => ({ ...setBalance(body), elevenlabs: await elevenQuota() }) };
 };
 module.exports.providerOf = providerOf;
