@@ -331,6 +331,7 @@ function newPhoto({ image, original, consigne, width, height, local, options, mo
     job.files = [{ name: 'edition', file }]; job.status = 'prêt';
   }
   if (change) job.kind = tool === 'restauration' ? 'restauration' : 'modification';
+  if (local !== true) job.api = fal ? 'fal' : OPENAI_KEY ? 'openai' : 'gemini';
   photos.unshift(job); savePhotos();
   if (local === true) return job;
   if (fal) { processEnhance(job, tool, image, { factor, denoise }).catch(e => { job.status = 'échec'; job.error = e.message; savePhotos(); }); return job; }
@@ -1671,7 +1672,7 @@ function sendVideo(req, res, file, type = 'video/mp4') {
 
 // tableau de bord : réglages appliqués dès leur enregistrement
 const admin = require('./admin')({ env: process.env, data: DATA, comptes, fail, clean, purge: id => purge(id),
-  items: () => STORES.filter(([name]) => name !== 'scenarios' && name !== 'series').map(([name, list]) => [name, list()]),
+  items: () => STORES.filter(([name]) => name !== 'scenarios' && name !== 'series').map(([name, list]) => [name, list()]), conso: () => conso,
   onSettings: s => { DAILY_CAP = s.plafondJour ?? DEFAULT_CAP; editor.setClientQuota(s.quotaClientMo); } });
 // achat de crédits et abonnement
 const paiements = require('./paiements')({ env: process.env, data: DATA, comptes, fail, mail: admin.mail });
@@ -1685,6 +1686,10 @@ const STORES = [
   ['soustitres', () => subStore.list, subStore.save, subStore.folder], ['scenarios', () => scripts.list, scripts.save, scripts.folder],
   ['importes', () => editor.all(), editor.save, editor.folder], ['series', () => series.list, series.save, series.folder]];
 for (const [name, list, persist] of STORES) comptes.track(name, list, persist);
+// suivi de la consommation par service, pour le tableau de bord
+const conso = require('./conso')({ file: path.join(DATA, 'consommation.json'), today, fail, mail: admin.mail, adminEmail: String(process.env.ADMIN_EMAIL || '').trim(), elevenKey: ELEVEN_KEY,
+  urls: { xai: BASE, openai: OPENAI_URL, gemini: GEMINI_URL, elevenlabs: ELEVEN_URL, ace: ACE_URL, fal: FAL_URL },
+  stores: () => STORES.map(([name, list]) => [name, list()]) });
 
 // compte supprimé : fichiers et textes effacés ; seuls restent les coûts, pour le plafond et les comptes
 function purge(userId) {
@@ -1693,7 +1698,8 @@ function purge(userId) {
       if (item.owner !== userId) continue;
       if (name === 'photo' || name === 'series') fs.rmSync(path.join(folder, item.id), { recursive: true, force: true });
       for (const f of [item.file, item.poster, item.sound]) if (f) fs.rmSync(path.join(folder, f), { force: true });
-      for (const k of Object.keys(item)) if (!['id', 'day', 'cost', 'kind'].includes(k)) delete item[k];
+      if (item.cost) item.api = require('./conso').providerOf(name, item) || undefined; // le service reste connu, sans le contenu
+      for (const k of Object.keys(item)) if (!['id', 'day', 'cost', 'kind', 'api'].includes(k)) delete item[k];
       item.deleted = true; item.cost ||= 0; if (name === 'photo') item.files = [];
     }
     persist();

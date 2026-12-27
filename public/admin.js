@@ -194,7 +194,50 @@ async function configuration() {
   return [maintenance, features, limits];
 }
 
-const TABS = { apercu: ['Aperçu', overview], comptes: ['Comptes', accounts], ventes: ['Ventes', sales], messages: ['Messages', messages], reglages: ['Réglages', configuration] };
+// ---------- consommation par service d'IA ----------
+const BILLING = { xai: 'https://console.x.ai', openai: 'https://platform.openai.com/settings/organization/billing', gemini: 'https://aistudio.google.com',
+  elevenlabs: 'https://elevenlabs.io/app/subscription', ace: 'https://acemusic.ai', fal: 'https://fal.ai/dashboard/billing' };
+const spend = v => `${dollars(v)} · ${number(Math.max(0, Math.ceil(v * 100 - 1e-6)))} cr.`;
+async function consumption(data) {
+  const d = data || await api('/api/admin/conso');
+  const redraw = r => { $('view').replaceChildren(...render(r)); };
+  const send = async (body, text) => { redraw(await api('/api/admin/conso', body)); say(text); };
+  function service(s) {
+    const amount = input({ inputMode: 'decimal', placeholder: 'Montant en $', className: 'grow' });
+    amount.setAttribute('aria-label', `Montant en dollars pour ${s.nom}`);
+    return card(s.nom,
+      s.bas ? el('p', { className: 'alert', textContent: `⚠️ Solde bas : environ ${dollars(s.solde)}. Pensez à recharger.` }) : null,
+      el('div', { className: 'tiles' }, tile(s.solde === null ? '—' : dollars(s.solde), s.solde === null ? 'solde non renseigné' : `solde estimé (noté le ${date(s.depuis)})`), tile(dollars(s.mois), 'dépense (30 j)')),
+      line('Aujourd’hui', spend(s.jour)), line('7 jours', spend(s.semaine)), line('30 jours', spend(s.mois)),
+      line('Appels (30 j)', `${number(s.appels)}${s.textes ? ` dont ${number(s.textes)} de texte` : ''}`), line('Appels refusés (30 j)', number(s.refus)),
+      el('div', { className: 'row', style: 'margin-top:10px' }, amount,
+        action('C’est mon solde', () => send({ service: s.id, mode: 'solde', montant: amount.value }, 'Solde noté.')),
+        action('J’ai rechargé', () => send({ service: s.id, mode: 'recharge', montant: amount.value }, 'Recharge ajoutée.'), 'gold')),
+      el('p', { className: 'muted' }, el('a', { href: BILLING[s.id], target: '_blank', rel: 'noopener', textContent: 'Voir le solde réel chez le fournisseur' })));
+  }
+  function quota(q) {
+    if (q.absent) return null;
+    if (q.erreur) return card('Abonnement ElevenLabs (chiffres réels)', muted(q.erreur));
+    return card('Abonnement ElevenLabs (chiffres réels)', line('Offre', q.offre || '—'), line('Utilisés', `${number(q.utilises)} / ${number(q.limite)}`),
+      line('Restants', number(Math.max(0, q.limite - q.utilises))), q.renouvellement ? line('Renouvellement', date(q.renouvellement)) : null);
+  }
+  function render(r) {
+    const total = k => r.services.reduce((t, s) => t + s[k], 0);
+    const threshold = input({ inputMode: 'decimal', value: r.seuil, className: 'grow' });
+    threshold.setAttribute('aria-label', 'Seuil d’alerte en dollars');
+    return [
+      card('Tous les services', el('div', { className: 'tiles' }, tile(dollars(total('jour')), 'aujourd’hui'), tile(dollars(total('semaine')), '7 jours'), tile(dollars(total('mois')), '30 jours')),
+        muted(`Montants calculés par l’application : la facture de chaque fournisseur fait foi. Les appels de texte (Agent, aides à la rédaction) sont comptés sans montant. ${r.depuis ? `Appels comptés depuis le ${date(r.depuis)}.` : 'Les appels sont comptés à partir d’aujourd’hui.'}`)),
+      ...[...r.services].sort((a, b) => b.bas - a.bas || b.mois - a.mois).map(service),
+      quota(r.elevenlabs),
+      card('Alerte de solde bas', el('div', { className: 'row' }, threshold, action('Enregistrer le seuil ($)', () => send({ seuil: threshold.value }, 'Seuil enregistré.'), 'gold')),
+        muted(r.alerteMail ? 'Vous recevez aussi un e-mail, une fois, quand un solde passe sous ce seuil.' : 'L’alerte s’affiche ici. Pour la recevoir par e-mail, configurez l’envoi d’e-mails (BREVO_API_KEY et MAIL_FROM).')),
+    ].filter(Boolean);
+  }
+  return render(d);
+}
+
+const TABS = { apercu: ['Aperçu', overview], conso: ['Consommation', consumption], comptes: ['Comptes', accounts], ventes: ['Ventes', sales], messages: ['Messages', messages], reglages: ['Réglages', configuration] };
 async function show(name) {
   if (!TABS[name]) name = 'apercu';
   history.replaceState(null, '', '#' + name);

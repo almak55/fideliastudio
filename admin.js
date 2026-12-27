@@ -18,7 +18,7 @@ const SEGMENTS = {
 };
 const DEFAULTS = { maintenance: false, message: '', annonce: '', inscriptions: true, fermees: [], bienvenue: null, plafondJour: null, quotaClientMo: null };
 
-module.exports = ({ env, data, comptes, fail, clean, items, purge, onSettings }) => {
+module.exports = ({ env, data, comptes, fail, clean, items, conso, purge, onSettings }) => {
   const file = name => path.join(data, name);
   const read = (name, fallback) => { try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch { return fallback; } };
   const write = (name, value) => fs.writeFileSync(file(name), JSON.stringify(value, null, 2));
@@ -233,6 +233,7 @@ module.exports = ({ env, data, comptes, fail, clean, items, purge, onSettings })
   // ---------- routes ----------
   const GET = {
     '/api/admin/tableau': () => overview(),
+    '/api/admin/conso': () => conso().report(),
     '/api/admin/comptes': () => accounts(),
     '/api/admin/historique': url => history(url.searchParams.get('id')),
     '/api/admin/ventes': () => sales(),
@@ -240,6 +241,7 @@ module.exports = ({ env, data, comptes, fail, clean, items, purge, onSettings })
     '/api/admin/reglages': () => ({ ...settings, features: FEATURES, methods: METHODS }),
   };
   const POST = {
+    '/api/admin/conso': body => conso().setBalance(body),
     '/api/admin/credits': grant, '/api/admin/bloquer': block, '/api/admin/abonnement': subscribe, '/api/admin/vente': sale,
     '/api/admin/supprimer': removeAccount, '/api/admin/reglages': saveSettings,
     '/api/admin/campagne': newCampaign, '/api/admin/campagne/apercu': preview, '/api/admin/campagne/essai': testMail, '/api/admin/campagne/action': campaignAction,
