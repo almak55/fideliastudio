@@ -208,6 +208,9 @@ dialog.full>*{flex:none}
 .agent-card summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
 .agent-field{display:flex;flex-direction:column;gap:4px;font-size:14px;color:#aab1c3}.agent-field textarea{width:100%;box-sizing:border-box}
 .agent-consent{display:flex;gap:10px;align-items:flex-start;font-size:14px}.agent-consent input{width:22px;height:22px;flex:none}
+[data-view="transformer"] video{width:100%;max-height:360px;background:#000;border-radius:10px}[data-view="transformer"] input[type=range],[data-view="transformer"] select{width:100%}[data-view="transformer"] #tQuality{width:auto}
+[data-view="transformer"] .filebtn{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:10px;cursor:pointer;font-weight:800;color:#17130a;background:linear-gradient(180deg,#ffe9a8,#f6c760 48%,#d99b35 53%,#f3c465)}
+#tStyles button.on{border-color:#f6c760;color:#ffe9a8;background:rgba(246,199,96,.18)}#tResults>div{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .agent-results{display:flex;flex-direction:column;gap:10px}.agent-results:empty{display:none}.agent-results img,.agent-results video{display:block;max-width:100%;max-height:420px;border-radius:12px;margin-bottom:6px}
 .agent-wait{color:#ffe9a8}
 #agentForm{position:sticky;bottom:0;z-index:3;padding:12px;gap:8px}#agentInput{width:100%;box-sizing:border-box;font:inherit;resize:vertical}#agentThumb{height:64px;border-radius:8px}
@@ -327,6 +330,31 @@ dialog.full>*{flex:none}
       <h3 class="step">3. La vidéo</h3>
       <div class="row"><button class="gold" id="go" type="button">Générer la vidéo</button><span id="price"></span></div>
       <p class="msg" id="msg"></p>
+      <button type="button" data-go="transformer">🎞️ Vous avez déjà une vidéo ? Transformez-la</button>
+    </div>
+  </section>
+
+  <section data-view="transformer" hidden>
+    <h1>Transformer une vidéo</h1>
+    <div class="panel">
+      <h3 class="step">1. La vidéo de départ</h3>
+      <label class="filebtn gold">📱 Importer une vidéo<input type="file" id="tFile" accept="video/*" data-import="video" hidden></label>
+      <select id="tSource" aria-label="Choisir une de mes vidéos"></select>
+      <p class="msg" data-importmsg></p>
+      <video id="tPreview" controls playsinline preload="metadata" hidden></video>
+      <div id="tCut" hidden><label for="tFrom" id="tRange"></label><input type="range" id="tFrom" min="0" max="0" step="0.5" value="0"></div>
+      <h3 class="step">2. La transformation</h3>
+      <div class="row" id="tStyles"></div>
+      <textarea id="tPrompt" rows="3" maxlength="1500" placeholder="Ce que vous voulez changer : mets-lui un costume bleu, change le décor en plage au coucher du soleil…" aria-label="Ce que vous voulez changer"></textarea>
+      <div class="row">
+        <select id="tQuality" aria-label="Qualité"><option>720p</option><option>480p</option></select>
+      </div>
+      <label class="agent-consent"><input type="checkbox" id="tSound" checked><span>Garder le son d’origine</span></label>
+      <label class="agent-consent"><input type="checkbox" id="tConsent"><span>J’ai le droit d’utiliser cette vidéo, et les personnes filmées sont majeures et d’accord.</span></label>
+      <h3 class="step">3. Le résultat</h3>
+      <div class="row"><button class="gold" id="tGo" type="button">Transformer la vidéo</button><span id="tPrice"></span></div>
+      <p class="msg" id="tMsg" role="status"></p>
+      <div id="tResults"></div>
     </div>
   </section>
 
@@ -662,6 +690,7 @@ const MENU = [
   'Créer',
   ['scenario', 'Scénario IA', 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4', '#d98a1f'],
   ['video', 'Générateur vidéo IA', 'M3 5h18v14H3zM10 9l5 3-5 3z', '#e0403f'],
+  ['transformer', 'Transformer une vidéo', 'M4 7h11M12 4l3 3-3 3M20 17H9M12 14l-3 3 3 3', '#db2777'],
   ['series', 'Projets films & séries', 'M3 9h18v11H3zM8 9l4-5 4 5M7 13h4M7 16h6M16 13v3', '#c2410c'],
   ['photo', 'Studio Photo', 'M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', '#0f9b8e'],
   ['voix', 'Voix & Narration', 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', '#d9467f'],
@@ -749,7 +778,7 @@ const videoItem = j => ({
   thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: j.file ? '▶ Vidéo' : j.status }),
   show() { open('Séquence vidéo', j.file && el('video', { src: `/videos/${j.file}`, controls: true, playsInline: true }), el('p', { textContent: j.prompt }), j.error && el('p', { className: 'msg', textContent: j.error }),
     el('div', { className: 'row' }, j.file && link(`/videos/${j.file}`, j.file),
-      j.serieId ? button('Reprendre ce script', () => { $('detail').close(); window.reuseEpisode(j); }) : button('Reprendre ce prompt', () => { $('prompt').value = j.prompt; $('detail').close(); go('video'); }),
+      j.transform ? button('Transformer à nouveau', () => { $('detail').close(); window.reuseTransform(j); }) : j.serieId ? button('Reprendre ce script', () => { $('detail').close(); window.reuseEpisode(j); }) : button('Reprendre ce prompt', () => { $('prompt').value = j.prompt; $('detail').close(); go('video'); }),
       button('Supprimer', () => remove('/api/sequence/supprimer', j.id, 'cette séquence'), 'danger'))); },
 });
 const photoItem = p => {
@@ -884,7 +913,7 @@ function render() {
   $('budget').textContent = (client() ? `Solde : ${creditCount(state.account.credits)}` : `Budget du jour : ${prix(state.spent, 2)} / ${state.cap} $`) + (state.simulation ? ' · simulation' : '');
   $('announce').textContent = state.announce || ''; $('announce').hidden = !state.announce;
   // fonctions fermées depuis le tableau de bord : retirées du menu des clients
-  const hidden = { video: ['video', 'scenario', 'series'], photo: ['photo'], voix: ['voix'], musique: ['musique'], clip: ['clip'], montage: ['montage'], soustitres: ['soustitres'] };
+  const hidden = { video: ['video', 'transformer', 'scenario', 'series'], photo: ['photo'], voix: ['voix'], musique: ['musique'], clip: ['clip'], montage: ['montage'], soustitres: ['soustitres'] };
   for (const [feature, names] of Object.entries(hidden)) for (const name of names) { const b = document.querySelector(`[data-nav="${name}"]`); if (b) b.hidden = !!state.closed?.includes(feature); }
   if (state.account?.admin && !$('dashboard')) $('nav').append(el('a', { id: 'dashboard', className: 'entry', href: '/admin', innerHTML: menuContent('Tableau de bord', 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z', '#b0892f') }));
   // avec les comptes, le menu « Abonnement » devient « Mon compte »
@@ -892,6 +921,7 @@ function render() {
   for (const o of document.querySelectorAll('#quality [value="studio"]')) o.hidden = o.disabled = client();
   if (view === 'abonnement' && state.account) window.renderAccount?.();
   if (view === 'agent') window.renderAgent?.();
+  if (view === 'transformer') window.renderTransform?.();
   $('price').textContent = `Coût estimé : ${prix(price(), 2)}`;
   for (const o of $('aspect').options) if (['4:5', '5:4'].includes(o.value)) o.hidden = o.disabled = !state.montageReady;
   $('voicePrice').textContent = `Coût estimé : ${prix(voicePrice(), 3)}`;
@@ -1376,4 +1406,4 @@ load().catch(e => { $('budget').textContent = e.message; });
 </script>
 <script src="/enhance.js"></script>
 <script src="/scenario.js"></script>
-<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script><script src="/compte.js"></script><script src="/series.js"></script><script src="/agent.js"></script></body></html>
+<script src="/studio.js"></script><script src="/montage.js"></script><script src="/soustitres.js"></script><script src="/compte.js"></script><script src="/series.js"></script><script src="/agent.js"></script><script src="/transforme.js"></script></body></html>

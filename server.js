@@ -1449,6 +1449,9 @@ async function newClip({ title, song, audio, singers, marks, aspect, consent }) 
 // montage intelligent : import et assemblage (montage.js)
 const editor = require('./montage')({ FFMPEG, HAS_FFMPEG, ffmpeg, fail, clean, today, store, filmStore, films, makePoster: (f, i) => makePoster(f, i), VIDEOS, PHOTOS,
   mine: comptes.mine, mark: comptes.mark, paying: comptes.paying, jobs: () => jobs, photos: () => photos, songs, songFolder: musicStore.folder, voices, voiceFolder: voiceStore.folder });
+const transform = require('./transforme')({ fail, editor, ffmpeg, ready: HAS_FFMPEG, jobs: () => jobs, save, today, comptes, xai, key: KEY, folder: VIDEOS,
+  model: process.env.XAI_EDIT_MODEL || 'grok-imagine-video', spent: spentToday, cap: () => DAILY_CAP, capFail: () => capFail(),
+  check: text => { if (NUDE.test(text.replace(bareLimbs, '')) || SKIMPY.test(text)) throw fail('Demande refusée : pas de nudité, de tenue dénudée ni de contenu sexuel.'); } });
 const agent = require('./agent')({ fail, engines: lyricEngines, xai, key: () => KEY, textModel: TEXT_MODEL, parseJson, comptes, styles: Object.keys(IMAGE_STYLES), aspects: IMAGE_ASPECTS });
 const series = require('./series')({ fail, clean, today, store, comptes, spent: spentToday, cap: () => DAILY_CAP, capFail: (...a) => capFail(...a), key: KEY, base: BASE, xai, askJson, jobs, saveJobs: save, looks: LOOKS, rules: DIALOGUE_SHORT, promptMax: VIDEO_PROMPT_MAX });
 const subtitling = require('./soustitres')({ ffmpeg, fail, clean, today, fal: falQueue, falKey: FAL_KEY, write: lyricText, parseJson, capNow: () => DAILY_CAP, spent: spentToday, capFail, budget: comptes.budget, mine: comptes.mine, mark: comptes.mark,
@@ -1461,8 +1464,8 @@ function remove(kind, { id }) {
     : kind === 'montage' ? [films, filmStore.save, filmStore.folder] : [jobs, () => save(), VIDEOS];
   const item = list.find(x => x.id === id && !x.deleted && comptes.mine(x));
   if (!item) throw fail('Élément inconnu.', 404);
-  for (const f of [item.file, item.poster]) if (f) fs.rmSync(path.join(folder, f), { force: true });
-  item.deleted = true; delete item.file; persist(); // le coût reste compté
+  for (const f of [item.file, item.poster, item.sound]) if (f) fs.rmSync(path.join(folder, f), { force: true });
+  item.deleted = true; delete item.file; delete item.sound; persist(); // le coût reste compté
   return { ok: true };
 }
 
@@ -1545,17 +1548,20 @@ async function fetchVideo(id) {
   if (!job) throw fail('Séquence inconnue.', 404);
   if (job.deleted || job.status !== 'en cours' || !job.requestId) return job;
   const data = await xai(`/videos/${encodeURIComponent(job.requestId)}`);
-  if (data.status === 'done' && data.video?.url) {
+  if (data.status === 'done' && data.video?.respect_moderation === false) {
+    job.status = 'échec'; job.error = 'Refusée par le filtre de contenu du service.'; transform.drop(job);
+  } else if (data.status === 'done' && data.video?.url) {
     const r = await fetch(data.video.url, { signal: AbortSignal.timeout(180000) });
     if (!r.ok) throw fail(`Téléchargement impossible (${r.status}).`, 502);
     const bytes = Buffer.from(await r.arrayBuffer());
     if (job.deleted) return job; // supprimée pendant le téléchargement
     job.file = `sequence-${job.id}.mp4`; // les liens xAI sont temporaires : on garde le fichier
     fs.writeFileSync(path.join(VIDEOS, job.file), bytes);
+    await transform.finish(job);
     await makePlayable(VIDEOS, job);
     job.status = 'prêt';
   } else if (['failed', 'expired'].includes(data.status)) {
-    job.status = 'échec'; job.error = data.error?.message || data.status;
+    job.status = 'échec'; job.error = data.error?.message || data.status; transform.drop(job);
   }
   save(); return job;
 }
@@ -1686,7 +1692,7 @@ function purge(userId) {
     for (const item of list()) {
       if (item.owner !== userId) continue;
       if (name === 'photo' || name === 'series') fs.rmSync(path.join(folder, item.id), { recursive: true, force: true });
-      for (const f of [item.file, item.poster]) if (f) fs.rmSync(path.join(folder, f), { force: true });
+      for (const f of [item.file, item.poster, item.sound]) if (f) fs.rmSync(path.join(folder, f), { force: true });
       for (const k of Object.keys(item)) if (!['id', 'day', 'cost', 'kind'].includes(k)) delete item[k];
       item.deleted = true; item.cost ||= 0; if (name === 'photo') item.files = [];
     }
@@ -1697,7 +1703,7 @@ function purge(userId) {
 
 const shown = x => !x.deleted && comptes.mine(x);
 // fonction à laquelle appartient une demande, pour pouvoir la fermer aux clients
-const FEATURE_ROUTES = [[/^\/api\/(generer|image-video|scenario|series)/, 'video'], [/^\/api\/(photo|image)$/, 'photo'], [/^\/api\/voix/, 'voix'], [/^\/api\/(musique|paroles)/, 'musique'],
+const FEATURE_ROUTES = [[/^\/api\/(generer|transformer|image-video|scenario|series)/, 'video'], [/^\/api\/(photo|image)$/, 'photo'], [/^\/api\/voix/, 'voix'], [/^\/api\/(musique|paroles)/, 'musique'],
   [/^\/api\/clip/, 'clip'], [/^\/api\/(montage|media\/importer)/, 'montage'], [/^\/api\/soustitres/, 'soustitres']];
 const closedFeature = pathname => !/\/supprimer$/.test(pathname) && FEATURE_ROUTES.some(([route, name]) => route.test(pathname) && admin.settings.fermees.includes(name));
 const maintenancePage = message => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maintenance · FideliA Studio AI</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;background:#0d1019;color:#f2f3f7;font:16px system-ui,sans-serif;padding:24px"><div><img src="/img/logo.jpg" alt="FideliA Studio AI" style="max-width:320px;width:100%;border-radius:10px"><h1>Maintenance en cours</h1><p>${message.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</p><form method="post" action="/deconnexion"><button style="font:inherit;min-height:48px;padding:0 20px;border-radius:10px">Se déconnecter</button></form></div></body></html>`;
@@ -1772,6 +1778,7 @@ async function serve(req, res, send) {
       if (url.pathname === '/api/agent') return send(200, await agent.reply(body));
       if (url.pathname === '/api/image-video') return send(200, await createImage(body));
       if (url.pathname === '/api/generer') return send(200, await generate(body));
+      if (url.pathname === '/api/transformer') return send(200, await transform.start(body));
       if (url.pathname === '/api/series/enregistrer') return send(200, series.record(body));
       if (url.pathname === '/api/series/supprimer') return send(200, series.drop(body));
       if (url.pathname === '/api/series/dialogue') return send(200, await series.write(body));
@@ -1802,7 +1809,7 @@ async function serve(req, res, send) {
       if (url.pathname === '/api/image') return send(200, newImage(body));
       if (url.pathname === '/api/photo/supprimer') return send(200, deletePhoto(body));
     }
-    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: comptes.paying() ? 0 : spentToday(), account: comptes.current() && comptes.summary(), announce: comptes.enabled ? admin.settings.annonce : '', closed: comptes.paying() ? admin.settings.fermees : [], rates: RATES, imageFee: IMAGE_FEE, jobs: jobs.filter(shown), scripts: scripts.list.filter(shown), voices: voices.filter(shown), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(shown), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(shown), series: series.list.filter(shown), seriesInfo: series.info, montageReady: HAS_FFMPEG, media: editor.list().filter(shown), mediaUsage: editor.usage(), transcripts: subtitling.list(), sttPrice: subtitling.price, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(shown).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
+    if (url.pathname === '/api/etat') return send(200, { simulation: !KEY, cap: DAILY_CAP, spent: comptes.paying() ? 0 : spentToday(), account: comptes.current() && comptes.summary(), announce: comptes.enabled ? admin.settings.annonce : '', closed: comptes.paying() ? admin.settings.fermees : [], rates: RATES, imageFee: IMAGE_FEE, transformRates: transform.rates, jobs: jobs.filter(shown), scripts: scripts.list.filter(shown), voices: voices.filter(shown), voiceRate: VOICE_RATE, cloneRate: ELEVEN_RATE, songs: songs.filter(shown), musicPrice: MUSIC_PRICE, musicLongPrice: MUSIC_LONG_PRICE, studioRate: STUDIO_RATE, clipRate: CLIP_RATE, scenePrice: ACE_PRICE, musicReady: !!GEMINI_KEY, films: films.filter(shown), series: series.list.filter(shown), seriesInfo: series.info, montageReady: HAS_FFMPEG, media: editor.list().filter(shown), mediaUsage: editor.usage(), transcripts: subtitling.list(), sttPrice: subtitling.price, photoSimulation: !OPENAI_KEY && !GEMINI_KEY, photoPrice: photoPrice(), photoPrice2k: photoPrice('2k'), hdPrice: FAL_KEY ? HD_PRICE : 0, cutPrice: FAL_KEY ? CUT_PRICE : 0, imagePrices: OPENAI_KEY ? Object.fromEntries(Object.entries(IMAGE_SIZES).map(([k, v]) => [k, v[1]])) : null, imagePrice: OPENAI_KEY ? IMAGE_RESERVE : 0, photos: photos.filter(shown).map(({ colorError, model, ...p }) => ({ ...p, error: p.error && /gemini|openai|chatgpt/i.test(p.error) ? 'La retouche a échoué.' : p.error })) });
     if (url.pathname === '/api/voix/clones') return send(200, await listClones());
     if (comptes.enabled && url.pathname === '/api/compte') return send(200, await comptes.account());
     if (comptes.enabled && url.pathname === '/api/paiement') return send(200, paiements.offer());
@@ -1866,6 +1873,7 @@ async function serve(req, res, send) {
     if (url.pathname === '/studio.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'studio.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/scenario.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'scenario.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/compte.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'compte.js')), 'text/javascript; charset=utf-8');
+    if (url.pathname === '/transforme.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'transforme.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/agent.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'agent.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/series.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'series.js')), 'text/javascript; charset=utf-8');
     if (url.pathname === '/enhance.js') return send(200, fs.readFileSync(path.join(__dirname, 'public', 'enhance.js')), 'text/javascript; charset=utf-8');

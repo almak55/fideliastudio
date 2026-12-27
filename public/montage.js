@@ -233,6 +233,7 @@ for (const input of document.querySelectorAll('[data-import]')) input.onchange =
       const sent = await send(file, input.dataset.import, p => { message.textContent = `Envoi ${i + 1} sur ${files.length} : ${p} %`; });
       // dans le sous-titrage, la vidéo importée devient la vidéo choisie
       if (input.closest('[data-view="soustitres"]')) window.chooseForSubtitles?.(sent.id);
+      if (input.closest('[data-view="transformer"]')) window.chooseForTransform?.(sent.id);
     } catch (e) { errors.push(`${file.name} : ${e.message}`); }
   }
   await load();
