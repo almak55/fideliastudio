@@ -244,9 +244,8 @@
           `Générer ${missingVideos.length} vidéo(s) pour environ ${prix(sum(missingVideos.map(i => videoCost({ resolution: s.resolution || '720p' }, seconds(s.scenes[i])))), 2)} ?` + (missingImages.length ? ` ${missingImages.length} séquence(s) n’ont pas d’image.` : ''), 'Vidéo', (i, say) => makeVideoAndWait(id, i, say)), 'gold'),
         button('3. Assembler le film', () => {
           if (!ready.length) return alert('Aucune vidéo prête pour le moment.');
-          timeline = ready.map((j, i) => ({ kind: 'video', id: j.id, label: `Séquence ${i + 1}`, thumb: () => j.poster ? el('img', { src: `/videos/${j.poster}`, alt: '' }) : el('span', { className: 'thumb', textContent: '▶' }) }));
-          $('filmTitle').value = s.title.slice(0, 80); $('filmAspect').value = s.aspect === '9:16' ? '9:16' : '16:9';
-          $('detail').close(); go('montage'); renderTimeline();
+          $('detail').close();
+          assembleVideos(ready.map(j => j.id), s.title, s.aspect);
         }),
         button('Narration en voix', () => { $('voiceText').value = s.scenes.map(x => x.narration).join('\n\n'); $('detail').close(); go('voix'); }),
         button('Copier le prompt complet', () => navigator.clipboard.writeText(fullText(s)).then(() => alert('Prompt complet copié.'), () => alert('Copie impossible sur cet appareil.')))),

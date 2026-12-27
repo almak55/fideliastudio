@@ -284,6 +284,18 @@ function renderMontage() {
   if (!state.montageReady) $('filmMsg').textContent = 'Outil de montage (ffmpeg) absent du serveur.';
 }
 
+// les vidéos d'un scénario, placées dans l'ordre sur l'écran de montage
+function assembleVideos(ids, title, aspect) {
+  $('filmTitle').value = String(title || '').slice(0, 80);
+  $('filmAspect').value = [...$('filmAspect').options].some(o => o.value === aspect) ? aspect : '16:9';
+  $('filmAspect').dispatchEvent(new Event('change'));
+  go('montage'); // prépare la liste des plans disponibles
+  edit.clips = ids.map(id => available.find(c => c.kind === 'video' && c.id === id)).filter(Boolean).map(c => ({ ...c, opts: {} }));
+  renderTimeline();
+  $('filmMsg').textContent = `${edit.clips.length} plan(s) placés dans l’ordre. Vérifiez, puis touchez « Assembler le film ».`;
+  $('assemble').scrollIntoView({ block: 'center' });
+}
+
 // ---------- envoi ----------
 function request() {
   const [width, height] = outputSize();
