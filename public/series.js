@@ -4,7 +4,11 @@
 (() => {
   const VOICE_NAMES = { rex: 'Rex · homme, assuré', leo: 'Leo · homme, autoritaire', ara: 'Ara · femme, chaleureuse', eve: 'Eve · femme, énergique', sal: 'Sal · neutre, posée' };
   let current = '', draft = null, cast = new Set(), used = new Set(), script = null, scene = null, episodeFor = '';
-  let extra = { name: '', description: '', photo: '' }; // photo de référence en cours d'ajout
+  const KINDS = { lieu: '📍 Lieu', vehicule: '🚓 Véhicule', objet: '📦 Objet' };
+  const EXAMPLES = { lieu: ['Ex. la maison de Kévin', 'Ex. villa blanche, portail noir, manguier dans la cour'],
+    vehicule: ['Ex. le véhicule de police', 'Ex. pick-up bleu, gyrophare allumé'], objet: ['Ex. l’amulette', 'Ex. pierre noire gravée, cordon rouge'] };
+  const emptyExtra = () => ({ kind: 'lieu', name: '', description: '', photo: '' });
+  let extra = emptyExtra(), adding = false; // lieu, véhicule ou objet en cours d'ajout
 
   const series = () => state?.series || [];
   const chosen = () => series().find(s => s.id === current);
@@ -219,7 +223,7 @@
     const list = el('div', { className: 'chips' }, ...(s.elements || []).map(e => {
       const tick = el('input', { type: 'checkbox', checked: used.has(e.id) });
       tick.onchange = () => {
-        if (tick.checked && used.size >= 4) { tick.checked = false; $('elementMsg').textContent = 'Quatre photos de référence au plus par vidéo.'; return; }
+        if (tick.checked && used.size >= 4) { tick.checked = false; $('elementMsg').textContent = 'Quatre au plus par vidéo.'; return; }
         used[tick.checked ? 'add' : 'delete'](e.id); drawScript();
       };
       const remove = button('✕', async () => {
@@ -228,7 +232,7 @@
         catch (err) { $('elementMsg').textContent = err.message; }
       }, 'danger');
       remove.setAttribute('aria-label', `Retirer ${e.name}`);
-      return el('span', { className: 'chip element' }, el('label', { className: 'check' }, tick, el('img', { alt: '', src: `/series/${s.id}/${e.photo}`, className: 'face' }), el('span', { textContent: e.name })), remove);
+      return el('span', { className: 'chip element' }, el('label', { className: 'check' }, tick, el('img', { alt: '', src: `/series/${s.id}/${e.photo}`, className: 'face' }), el('span', { textContent: `${KINDS[e.kind || 'objet'].split(' ')[0]} ${e.name}` })), remove);
     }));
     const preview = el('img', { alt: '', src: extra.photo });
     preview.hidden = !extra.photo;
@@ -236,27 +240,29 @@
     const create = state.imagePrice > 0 && button(`✨ Créer l’image par IA · ${prix(state.imagePrice, 2)}`, () => run(create, 'elementMsg', async () => {
       const text = [extra.name, extra.description].filter(Boolean).join(' : ');
       if (!text) return 'Donnez d’abord un nom et une description.';
-      const made = await api('/api/image-video', { prompt: `${text}. Vu en entier, sans personne.`, aspect: s.aspect, look: s.look });
+      const made = await api('/api/image-video', { prompt: `${text}. ${extra.kind === 'lieu' ? 'Vue d’ensemble du lieu' : 'Vu en entier'}, sans personne.`, aspect: s.aspect, look: s.look });
       show(await smallPhoto(await (await fetch(made.url)).blob()));
-      return 'Image créée. Ajoutez-la au projet si elle vous convient.';
+      return 'Image créée. Enregistrez-la si elle vous convient.';
     }));
-    const add = button('Ajouter au projet', () => run(add, 'elementMsg', async () => {
-      const made = await api('/api/series/element', { id: s.id, ...extra });
-      if (used.size < 4) used.add(made.id);
-      extra = { name: '', description: '', photo: '' };
-      await load(); drawEpisode();
-      return '';
-    }));
-    const form = el('details', { className: 'box', open: !!(extra.name || extra.photo) },
-      el('summary', { textContent: '+ Ajouter une photo de référence' }),
-      el('div', { className: 'tool' },
-        input(extra, 'name', 'Nom', { maxLength: 40, placeholder: 'Ex. la voiture de Paul' }),
-        input(extra, 'description', 'Description', { maxLength: 150, placeholder: 'Ex. berline rouge, intérieur cuir noir' }),
-        photoInput('Importer la photo', show, 'elementMsg'),
-        create, preview, add));
+    const add = button('Enregistrer dans le projet', () => run(add, 'elementMsg', async () => {
+      const made = await api('/api/series/element', { id: s.id, ...extra }), ticked = used.size < 4;
+      if (ticked) used.add(made.id);
+      extra = { ...emptyExtra(), kind: extra.kind }; adding = false;
+      await load(); drawEpisode(); // l'écran est redessiné : le message va dans le nouveau bloc
+      $('elementMsg').textContent = `« ${made.name} » est enregistré dans le projet${ticked ? ' et coché pour cette vidéo' : ''}.`;
+    }), 'gold');
+    const name = input(extra, 'name', 'Nom', { maxLength: 40 }), description = input(extra, 'description', 'Description (facultative)', { maxLength: 150 });
+    const hint = () => { [name.querySelector('input').placeholder, description.querySelector('input').placeholder] = EXAMPLES[extra.kind]; };
+    hint();
+    const form = el('div', { className: 'box tool' },
+      select(extra, 'kind', 'Type', KINDS, hint), name, description, photoInput('Importer la photo', show, 'elementMsg'), create, preview, add);
+    form.hidden = !adding;
+    const open = button('+ Ajouter un lieu, un véhicule, un objet', () => { adding = !adding; form.hidden = !adding; open.setAttribute('aria-expanded', adding); });
+    open.setAttribute('aria-expanded', adding);
     return el('div', { className: 'tool' },
-      el('span', { textContent: 'Photos de référence : voiture, maison, objet… (4 au plus par vidéo)' }),
-      list, form, el('p', { className: 'msg', id: 'elementMsg' }));
+      el('span', { textContent: 'Lieux, véhicules et objets du projet (cochez ceux de cette vidéo, 4 au plus)' }),
+      (s.elements || []).length ? list : el('small', { textContent: 'Aucun pour le moment. Vous pouvez en ajouter à tout moment.' }),
+      open, form, el('p', { className: 'msg', id: 'elementMsg' }));
   }
 
   function drawEpisodes() {

@@ -14,7 +14,8 @@ const UNITS = { serie: 'Épisode', film: 'Séquence' };
 // au-delà, les répliques sont coupées ou déformées
 const LIMITS = { 10: { words: 20, lines: 4 }, 15: { words: 32, lines: 6 } };
 const MAX_CAST = 3; // une voix par personnage, trois voix au plus par vidéo
-const MAX_CHARACTERS = 6, MAX_SERIES = 10, MAX_ELEMENTS = 10, MAX_USED = 4;
+const MAX_CHARACTERS = 6, MAX_SERIES = 10, MAX_ELEMENTS = 30, MAX_USED = 4;
+const KINDS = ['lieu', 'vehicule', 'objet'];
 const SAMPLE = 'Bonjour, voici la voix de ce personnage. On se retrouve au prochain épisode ?';
 
 const words = text => String(text).split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
@@ -83,17 +84,17 @@ module.exports = ({ fail, clean, today, store, comptes, spent, cap, capFail, key
     save(); return series;
   }
 
-  // ---------- photos de référence : voiture, maison, objet… ----------
-  function addElement({ id, name, description, photo }) {
+  // ---------- lieux, véhicules et objets du projet, avec leur photo ----------
+  function addElement({ id, kind, name, description, photo }) {
     const series = find(id);
     series.elements ||= [];
     name = short(name, 40);
-    if (!name) throw fail('Donnez un nom à cette photo (voiture, maison…).');
+    if (!name) throw fail('Donnez un nom (Obélisque, maison de Kévin…).');
     if (series.elements.some(e => e.name.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) throw fail(`« ${name} » existe déjà dans ce projet.`);
-    if (series.elements.length >= MAX_ELEMENTS) throw fail(`${MAX_ELEMENTS} photos de référence au plus par projet.`);
+    if (series.elements.length >= MAX_ELEMENTS) throw fail(`${MAX_ELEMENTS} lieux, véhicules et objets au plus par projet.`);
     if (!photo) throw fail('Ajoutez la photo.');
     const { bytes, ext } = decode(photo);
-    const element = { id: crypto.randomBytes(4).toString('hex'), name, description: short(description, 150) };
+    const element = { id: crypto.randomBytes(4).toString('hex'), kind: KINDS.includes(kind) ? kind : 'objet', name, description: short(description, 150) };
     element.photo = `${element.id}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
     fs.mkdirSync(path.join(folder, series.id), { recursive: true });
     fs.writeFileSync(photoPath(series, element.photo), bytes);
@@ -142,7 +143,8 @@ module.exports = ({ fail, clean, today, store, comptes, spent, cap, capFail, key
     const before = jobs.filter(j => j.serieId === series.id && !j.deleted && j.status !== 'échec' && j.script).slice(0, 8).reverse()
       .map(j => `${unit} ${j.episode} : ${j.script.subject.slice(0, 200)} ${j.script.lines.map(l => `${name(l.who)} : « ${l.text} »`).join(' ').slice(0, 300)}`);
     const sheet = [`Projet : ${series.kind === 'film' ? 'film' : 'série'} « ${series.title} »`, series.synopsis && `Histoire : ${series.synopsis}`,
-      series.setting && `Lieux et décors : ${series.setting}`, series.tone && `Ton : ${series.tone}`, series.guidelines && `Consignes du projet, à respecter absolument : ${series.guidelines}`].filter(Boolean).join('\n');
+      series.setting && `Lieux et décors : ${series.setting}`, series.tone && `Ton : ${series.tone}`, series.guidelines && `Consignes du projet, à respecter absolument : ${series.guidelines}`,
+      series.elements?.length && `Lieux, véhicules et objets du projet : ${series.elements.map(e => e.description ? `${e.name} (${e.description})` : e.name).join(' ; ').slice(0, 900)}`].filter(Boolean).join('\n');
     const system = `Tu écris une scène de ${series.kind === 'film' ? 'film' : 'série'} de ${duration} secondes, en français parlé et naturel. Lis d’abord toute la fiche du projet et ce qui a déjà été raconté, et reste cohérent avec eux. Réponds en JSON : {"decor": "...", "action": "...", "camera": "...", "lines": [{"who": "prénom", "text": "réplique"}]}.
 Règles impératives : si le sujet ne demande aucune parole, "lines" est une liste vide ; seuls les personnages listés parlent ; quand l’action concerne un élément photographié, cite-le par son nom ; au plus ${limit.words} mots AU TOTAL dans les répliques et au plus ${limit.lines} répliques ; phrases courtes et complètes ; respecte le sujet à la lettre (mêmes faits, même issue), sans rien ajouter qui le change.
 "action" décrit dans l'ordre les gestes, regards et mimiques de chaque personnage, conformes à leur fiche. "decor" et "camera" tiennent en une phrase chacun. N'écris aucune description physique ni de vêtements.`;
@@ -171,8 +173,11 @@ Règles impératives : si le sujet ne demande aucune parole, "lines" est une lis
       series.guidelines && `CONSIGNES DU PROJET : ${series.guidelines}`,
       people.length && 'PERSONNAGES (identité fixe d’un épisode à l’autre : même visage, mêmes vêtements, mêmes mimiques, même voix) :',
       ...[...who.values()].map(c => `- ${c.name}, visage de ${c.image}${talk ? `, voix de ${c.audio}` : ''} : ${profile(c)}.`),
-      things.length && 'ÉLÉMENTS (à reproduire exactement d’après leur photo : même modèle, mêmes couleurs, mêmes détails) :',
-      ...things.map((e, i) => `- ${e.name} : celui de <IMAGE_${first + people.length + i}>${e.description ? ` ; ${e.description}` : ''}.`),
+      ...[[true, 'LIEUX (le décor reprend fidèlement la photo : même architecture, mêmes couleurs, même disposition) :'],
+        [false, 'ÉLÉMENTS (à reproduire exactement d’après leur photo : même modèle, mêmes couleurs, mêmes détails) :']].flatMap(([place, heading]) => {
+        const group = things.filter(e => (e.kind === 'lieu') === place); // le numéro d'image suit l'ordre d'envoi
+        return group.length ? [heading, ...group.map(e => `- ${e.name} : ${place ? 'le lieu' : 'celui'} de <IMAGE_${first + people.length + things.indexOf(e)}>${e.description ? ` ; ${e.description}` : ''}.`)] : [];
+      }),
       action && `ACTION : ${action}`,
       camera && `CAMÉRA : ${camera}`,
       looks[series.look] && `LUMIÈRE ET COULEURS : ${looks[series.look]}`,
