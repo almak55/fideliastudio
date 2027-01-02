@@ -1488,7 +1488,7 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   if (spentToday() + price > DAILY_CAP + 1e-9) throw capFail();
 
   const job = { id: Date.now().toString(36), day: today(), ...comptes.mark(), prompt: finalPrompt, duration, resolution, aspect,
-    hasImage: !!image, cost: KEY ? price : 0, status: 'en cours', simulation: !KEY };
+    hasImage: !!image, cost: KEY ? price : 0, status: 'en cours', simulation: !KEY, started: Date.now() };
   jobs.unshift(job); save(); // réservé avant l'appel pour que le plafond tienne
   if (!KEY) { job.status = 'simulé'; save(); return job; }
   try {
@@ -1505,6 +1505,12 @@ async function generate({ prompt, duration, resolution, aspect, image, look = 'c
   }
   save(); return job;
 }
+
+// le serveur suit lui-même les vidéos : elles se terminent même application fermée ou téléphone en veille
+setInterval(() => {
+  if (!KEY) return;
+  for (const job of jobs) if (job.status === 'en cours' && job.requestId && !job.deleted && Date.now() - parseInt(job.id, 36) < 864e5) refresh(job.id).catch(e => console.error('Suivi vidéo', job.id, e.message));
+}, Number(process.env.VIDEO_POLL_MS) || 10000).unref();
 
 // format lisible par tous les téléphones : H.264 « main », AAC, 30 images/s au plus, lecture dès le début
 // (recadre au passage les formats 4:5 et 5:4 ; sans effet si la vidéo l'a déjà)
@@ -1556,11 +1562,16 @@ async function fetchVideo(id) {
     if (!r.ok) throw fail(`Téléchargement impossible (${r.status}).`, 502);
     const bytes = Buffer.from(await r.arrayBuffer());
     if (job.deleted) return job; // supprimée pendant le téléchargement
+    job.rendered ||= Date.now(); job.step = 'préparation'; // l'IA a fini, reste à préparer le fichier
     job.file = `sequence-${job.id}.mp4`; // les liens xAI sont temporaires : on garde le fichier
     fs.writeFileSync(path.join(VIDEOS, job.file), bytes);
     await transform.finish(job);
     await makePlayable(VIDEOS, job);
-    job.status = 'prêt';
+    job.status = 'prêt'; delete job.step;
+    if (job.started) {
+      job.times = { ia: Math.round((job.rendered - job.started) / 1000), prep: Math.round((Date.now() - job.rendered) / 1000) };
+      console.log(`Vidéo ${job.id} prête : IA ${job.times.ia} s, préparation ${job.times.prep} s (${job.duration} s, ${job.resolution})`);
+    }
   } else if (['failed', 'expired'].includes(data.status)) {
     job.status = 'échec'; job.error = data.error?.message || data.status; transform.drop(job);
   }

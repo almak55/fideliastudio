@@ -218,6 +218,28 @@
   }
 
   const videoOf = x => x.videoId && state.jobs.find(j => j.id === x.videoId && !['échec'].includes(j.status));
+  const duree = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+  function videoStatus(job) {
+    if (job.status !== 'en cours') return `Vidéo : ${job.status}${job.times ? ` (IA ${duree(job.times.ia)}, préparation ${duree(job.times.prep)})` : ''}`;
+    const since = job.started ? ` depuis ${duree(Math.max(0, Math.round((Date.now() - job.started) / 1000)))}` : '';
+    return job.step ? `Vidéo : préparation du fichier${since}…` : `Vidéo : l’IA la fabrique${since}…`;
+  }
+  // au-delà de 15 minutes, on laisse la possibilité de relancer
+  const running = job => job?.status === 'en cours' && (!job.started || Date.now() - job.started < 15 * 60e3);
+  const videoTag = job => el('video', { src: `/videos/${job.file}`, controls: true, playsInline: true, preload: 'none', poster: job.poster ? `/videos/${job.poster}` : '' });
+  setInterval(() => { // la fenêtre ouverte suit ses vidéos sans rien effacer de ce qu'on y écrit
+    if (!$('detail').open) return;
+    for (const line of $('detail').querySelectorAll('small[data-job]')) {
+      const job = state.jobs.find(j => j.id === line.dataset.job);
+      if (!job) continue;
+      line.textContent = videoStatus(job);
+      if (job.status === 'en cours') continue;
+      delete line.dataset.job;
+      const panel = line.parentElement, redo = panel.querySelector('button[data-redo]');
+      if (redo) redo.disabled = false;
+      if (job.file && !panel.querySelector('video')) line.after(videoTag(job));
+    }
+  }, 2000);
   const fullText = s => [s.title, s.univers && `UNIVERS\n${s.univers}`, ...s.scenes.map((x, i) => `SÉQUENCE ${i + 1} (${span(s.scenes.map(seconds), i)}) – ${x.title}\nNarration : ${x.narration}\n${x.prompt}`)].filter(Boolean).join('\n\n');
 
   window.showScript = id => {
@@ -250,6 +272,9 @@
         button('Narration en voix', () => { $('voiceText').value = s.scenes.map(x => x.narration).join('\n\n'); $('detail').close(); go('voix'); }),
         button('Copier le prompt complet', () => navigator.clipboard.writeText(fullText(s)).then(() => alert('Prompt complet copié.'), () => alert('Copie impossible sur cet appareil.')))),
       ...s.scenes.map((x, i) => {
+        // pas de seconde vidéo payante tant que la première est en cours
+        const redo = (b, job) => { b.dataset.redo = '1'; b.disabled = running(job); return b; };
+        const statusLine = job => { const line = el('small', { textContent: videoStatus(job) }); if (job.status === 'en cours') line.dataset.job = job.id; return line; };
         const prompt = el('textarea', { rows: 6, value: x.prompt, style: 'width:100%', placeholder: writing.has(id) ? 'Prompt en cours d’écriture…' : 'Prompt pas encore écrit : touchez « Terminer les prompts ».' }); prompt.setAttribute('aria-label', `Prompt de la séquence ${i + 1}`);
         prompt.onchange = () => patchScene(id, i, { prompt: prompt.value }).catch(e => alert(e.message));
         const length = el('select', { onchange: () => patchScene(id, i, { duration: Number(length.value) }).then(() => { $('detail').dataset.changed = `${id}:${i}`; showScript(id); }, e => alert(e.message)) }, ...durationOptions());
@@ -262,9 +287,9 @@
           x.image && el('img', { src: x.image, alt: `Image de la séquence ${i + 1}`, loading: 'lazy' }),
           el('div', { className: 'row' }, button('🖼️ Ma galerie', () => pickImage(id, i)),
             x.prompt && one(x.image ? '✨ Refaire l’image' : '✨ Créer l’image', async () => { if (confirm(`Créer l’image pour environ ${prix(state.imagePrice, 2)} au maximum ?`)) await makeImage(id, i); }),
-            x.prompt && one(job ? 'Refaire la vidéo' : 'Générer la vidéo', async () => { if (confirm(`Générer la vidéo pour environ ${prix(videoCost({ resolution: s.resolution || '720p' }, seconds(x)), 2)} ?`)) await makeVideo(id, i); })),
-          job && el('small', { textContent: `Vidéo : ${job.status}` }),
-          job && job.file && el('video', { src: `/videos/${job.file}`, controls: true, playsInline: true, preload: 'none', poster: job.poster ? `/videos/${job.poster}` : '' }));
+            x.prompt && redo(one(job ? 'Refaire la vidéo' : 'Générer la vidéo', async () => { if (confirm(`Générer la vidéo pour environ ${prix(videoCost({ resolution: s.resolution || '720p' }, seconds(x)), 2)} ?`)) await makeVideo(id, i); }), job)),
+          job && statusLine(job),
+          job && job.file && job.status !== 'en cours' && videoTag(job));
       }),
       el('div', { className: 'row' }, button('Supprimer le scénario', () => remove('/api/scenario/supprimer', s.id, 'ce scénario'), 'danger')));
     $('detail').scrollTop = scroll;
