@@ -486,7 +486,8 @@ const scripts = store('scenarios');
 const subStore = store('soustitres');
 const voiceStore = store('voix');
 const voices = voiceStore.list;
-const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo'];
+const VOICES = ['eve', 'ara', 'rex', 'sal', 'leo',
+  'zagan', 'orion', 'atlas', 'perseus', 'helix', 'sirius', 'cosmo', 'carina', 'luna', 'iris', 'helios', 'zenith', 'kepler', 'castor', 'altair', 'lux', 'naksh', 'rigel', 'celeste', 'ursa', 'lumen', 'aurora', 'liora'];
 const VOICE_RATE = 0.000015; // $ par caractère (15 $ par million)
 const TYPES = { documentaire: 'un documentaire', film: 'un film', serie: 'un épisode de série', reportage: 'un reportage', scenario: 'une vidéo scénarisée', publicite: 'un spot publicitaire', dessin: 'un dessin animé', evenement: 'une vidéo d’événement (mariage, anniversaire, fête ou hommage)' };
 const TYPE_RULES = {
@@ -1809,7 +1810,7 @@ async function serve(req, res, send) {
       if (url.pathname === '/api/series/supprimer') return send(200, series.drop(body));
       if (url.pathname === '/api/series/dialogue') return send(200, await series.write(body));
       if (url.pathname === '/api/series/episode') return send(200, await series.episode(body));
-      if (url.pathname === '/api/series/voix') return send(200, await series.sample(body));
+      if (url.pathname === '/api/series/voix' || url.pathname === '/api/voix/ecouter') return send(200, await series.sample(body));
       if (url.pathname === '/api/series/element') return send(200, series.addElement(body));
       if (url.pathname === '/api/series/element/supprimer') return send(200, series.dropElement(body));
       if (url.pathname === '/api/scenario') return send(200, await writeScript(body));

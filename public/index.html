@@ -396,7 +396,8 @@ dialog.full>*{flex:none}
     <div class="panel">
       <textarea id="voiceText" rows="7" maxlength="15000" placeholder="Collez la narration complète : la même voix lira tout le texte." aria-label="Narration"></textarea>
       <div class="row">
-        <label>Voix <select id="voice"><option value="leo">Leo · homme, autoritaire</option><option value="rex">Rex · homme, assuré</option><option value="sal">Sal · neutre, posée</option><option value="ara">Ara · femme, chaleureuse</option><option value="eve">Eve · femme, dynamique</option><optgroup label="Mes voix clonées" id="clones"></optgroup></select></label>
+        <label>Voix <select id="voice"><option value="leo">Leo · homme, autoritaire</option><option value="rex">Rex · homme, assuré</option><option value="sal">Sal · neutre, posée</option><option value="ara">Ara · femme, chaleureuse</option><option value="eve">Eve · femme, dynamique</option><optgroup label="Autres voix (écoutez avant de choisir)"><option value="zagan">Zagan · puissante, dramatique</option><option value="orion">Orion · profonde, cinéma</option><option value="atlas">Atlas · assurée, imposante</option><option value="perseus">Perseus · forte, confiante</option><option value="helix">Helix · vive, intense</option><option value="sirius">Sirius · espiègle, malicieuse</option><option value="cosmo">Cosmo · vive, curieuse</option><option value="carina">Carina · douce, apaisante</option><option value="luna">Luna · douce, patiente</option><option value="iris">Iris · enjouée, charmante</option><option value="helios">Helios · joyeuse, dynamique</option><option value="zenith">Zenith · nette, déterminée</option><option value="kepler">Kepler · charismatique</option><option value="castor">Castor · décontractée</option><option value="altair">Altair · élégante, raffinée</option><option value="lux">Lux · calme, sage</option><option value="naksh">Naksh · chaleureuse, accent indien</option><option value="rigel">Rigel · posée, accent australien</option><option value="celeste">Celeste · rassurante</option><option value="ursa">Ursa · amicale, régulière</option><option value="lumen">Lumen · chaleureuse, claire</option><option value="aurora">Aurora · sereine, lumineuse</option><option value="liora">Liora · calme, posée</option></optgroup><optgroup label="Mes voix clonées" id="clones"></optgroup></select></label>
+        <button type="button" id="vListen">▶ Écouter la voix</button><audio id="vSample" controls hidden></audio>
         <label>Langue <select id="vLanguage"><option value="fr">Français</option><option value="en">Anglais</option><option value="es-ES">Espagnol</option><option value="pt-PT">Portugais</option><option value="auto">Automatique</option></select></label>
         <label>Rythme <select id="vSpeed"><option value="0.7">Très lent</option><option value="0.85">Lent</option><option value="1" selected>Normal</option><option value="1.2">Rapide</option></select></label>
         <label>Hauteur <select id="vPitch"><option value="normale">Normale</option><option value="grave">Plus grave</option><option value="aigue">Plus aiguë</option></select></label>
@@ -1028,7 +1029,17 @@ async function loadClones() {
   voiceChoice();
 }
 // hauteur, ton et langue ne concernent que les voix de série
-function voiceChoice() { for (const id of ['vLanguage', 'vPitch', 'vTone']) $(id).disabled = cloned(); if (state) render(); }
+function voiceChoice() {
+  for (const id of ['vLanguage', 'vPitch', 'vTone']) $(id).disabled = cloned();
+  $('vListen').hidden = cloned(); $('vSample').hidden = true; $('vSample').pause();
+  if (state) render();
+}
+$('vListen').onclick = async () => {
+  $('vListen').disabled = true;
+  try { const { audio } = await api('/api/voix/ecouter', { voice: $('voice').value }); $('vSample').src = audio; $('vSample').hidden = false; await $('vSample').play().catch(() => {}); }
+  catch (e) { $('voiceMsg').textContent = e.message; }
+  $('vListen').disabled = false;
+};
 $('voice').onchange = voiceChoice;
 $('cloneCreate').onclick = () => run($('cloneCreate'), 'cloneMsg', async () => {
   if (!sample) throw new Error('Enregistrez ou importez d’abord un échantillon.');

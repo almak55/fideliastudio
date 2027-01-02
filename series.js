@@ -8,7 +8,8 @@ const crypto = require('node:crypto');
 const MODEL = process.env.XAI_REFERENCE_MODEL || 'grok-imagine-video-1.5';
 const RATES = { '480p': 0.08, '720p': 0.14 }; // $/s, mode « références »
 const IMAGE_FEE = 0.01; // par image envoyée
-const VOICES = { eve: 'femme', ara: 'femme', rex: 'homme', leo: 'homme', sal: 'neutre' };
+const VOICES = { eve: 'femme', ara: 'femme', rex: 'homme', leo: 'homme', sal: 'neutre',
+  ...Object.fromEntries(['zagan', 'orion', 'atlas', 'perseus', 'helix', 'sirius', 'cosmo', 'carina', 'luna', 'iris', 'helios', 'zenith', 'kepler', 'castor', 'altair', 'lux', 'naksh', 'rigel', 'celeste', 'ursa', 'lumen', 'aurora', 'liora'].map(id => [id, 'au choix'])) };
 const ASPECTS = ['16:9', '9:16', '1:1'];
 const UNITS = { serie: 'Épisode', film: 'Séquence' };
 // au-delà, les répliques sont coupées ou déformées

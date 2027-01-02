@@ -2,7 +2,8 @@
 // Utilise $, el, button, api, load, state, run, gallery, videoItem, smallPhoto, prix, short et STYLES de index.html.
 'use strict';
 (() => {
-  const VOICE_NAMES = { rex: 'Rex · homme, assuré', leo: 'Leo · homme, autoritaire', ara: 'Ara · femme, chaleureuse', eve: 'Eve · femme, énergique', sal: 'Sal · neutre, posée' };
+  const VOICE_NAMES = { rex: 'Rex · homme, assuré', leo: 'Leo · homme, autoritaire', ara: 'Ara · femme, chaleureuse', eve: 'Eve · femme, énergique', sal: 'Sal · neutre, posée',
+    zagan: 'Zagan · puissante, dramatique', orion: 'Orion · profonde, cinéma', atlas: 'Atlas · assurée, imposante', perseus: 'Perseus · forte, confiante', helix: 'Helix · vive, intense', sirius: 'Sirius · espiègle, malicieuse', cosmo: 'Cosmo · vive, curieuse', carina: 'Carina · douce, apaisante', luna: 'Luna · douce, patiente', iris: 'Iris · enjouée, charmante', helios: 'Helios · joyeuse, dynamique', zenith: 'Zenith · nette, déterminée', kepler: 'Kepler · charismatique', castor: 'Castor · décontractée', altair: 'Altair · élégante, raffinée', lux: 'Lux · calme, sage', naksh: 'Naksh · chaleureuse, accent indien', rigel: 'Rigel · posée, accent australien', celeste: 'Celeste · rassurante', ursa: 'Ursa · amicale, régulière', lumen: 'Lumen · chaleureuse, claire', aurora: 'Aurora · sereine, lumineuse', liora: 'Liora · calme, posée' };
   let current = '', draft = null, cast = new Set(), used = new Set(), script = null, scene = null, episodeFor = '';
   const KINDS = { lieu: '📍 Lieu', vehicule: '🚓 Véhicule', objet: '📦 Objet' };
   const EXAMPLES = { lieu: ['Ex. la maison de Kévin', 'Ex. villa blanche, portail noir, manguier dans la cour'],
