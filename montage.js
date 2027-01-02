@@ -249,13 +249,16 @@ module.exports = function montage(ctx) {
   async function assemble(film, o) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fidelia-film-'));
     const at = name => path.join(tmp, name);
-    const step = text => { film.progress = `en cours : ${text}`; filmStore.save(); };
+    // avancement en % : il ne recule jamais et n'atteint 100 qu'une fois le film prêt
+    const advance = percent => { film.percent = Math.max(film.percent || 0, Math.min(99, Math.round(percent))); };
+    const between = (from, to, length) => time => advance(from + (to - from) * Math.min(1, time / length));
+    const step = (text, percent) => { film.progress = `en cours : ${text}`; advance(percent); filmStore.save(); };
     const FINAL = ['-r', String(FPS), '-c:v', 'libx264', '-profile:v', 'main', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', ...LOW, '-threads', '2', '-an'];
     try {
       const shots = [];
       let anySound = false, seconds = 0;
       for (const [i, clip] of o.clips.entries()) {
-        step(`plan ${i + 1} sur ${o.clips.length}`);
+        step(`plan ${i + 1} sur ${o.clips.length}`, 2 + 43 * i / o.clips.length);
         const shot = await prepareClip(clip, o, at(`c${i}.mp4`), at(`c${i}.wav`));
         shots.push(shot); anySound ||= shot.sound; seconds += shot.frames / FPS;
         if (seconds > MAX_SECONDS + 30) throw new Error('Film trop long : 10 minutes au plus.');
@@ -266,10 +269,11 @@ module.exports = function montage(ctx) {
         const frames = type === 'coupe' ? 0 : Math.min(o.transition.frames, Math.floor((shot.frames - 1) / 2), Math.floor((shots[i + 1].frames - 1) / 2));
         return { type, frames: Math.max(0, frames) };
       });
-      step('transitions');
+      step('transitions', 45);
       const pictures = [], sounds = [];
       let total = 0;
       for (const [i, shot] of shots.entries()) {
+        advance(45 + 20 * i / shots.length);
         const head = cross[i - 1]?.frames || 0, tail = cross[i]?.frames || 0, body = shot.frames - head - tail;
         await ffmpeg([...CALM, ...ONE, '-i', at(`c${i}.mp4`), '-vf', `trim=start_frame=${head}:end_frame=${shot.frames - tail},setpts=PTS-STARTPTS`, '-frames:v', String(body), ...FINAL, at(`p${i}.mp4`)]);
         await ffmpeg(['-i', at(`c${i}.wav`), '-af', `atrim=start_sample=${head * SPF}:end_sample=${(shot.frames - tail) * SPF},asetpts=PTS-STARTPTS`, '-c:a', 'pcm_s16le', at(`s${i}.wav`)]);
@@ -298,7 +302,7 @@ module.exports = function montage(ctx) {
       const overlays = o.overlays.filter(v => v.at < total);
       const texts = o.texts.filter(x => x.at < total);
       if (overlays.length || texts.length || o.fadeStart || o.fadeEnd) {
-        step('textes et effets');
+        step('textes et effets', 65);
         const inputs = [...CALM, ...ONE, '-i', picture], filters = [];
         let base = '[0:v]', n = 1, label = 0;
         const next = () => `[b${++label}]`;
@@ -335,12 +339,12 @@ module.exports = function montage(ctx) {
         }
         const fades = [o.fadeStart && 'fade=t=in:d=1', o.fadeEnd && `fade=t=out:st=${t3(Math.max(0, total - 1))}:d=1`].filter(Boolean);
         filters.push(`${base}${fades.length ? fades.join(',') : 'null'}[v]`);
-        await ffmpeg([...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-t', t3(total), ...FINAL, at('habille.mp4')]);
+        await ffmpeg([...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-t', t3(total), ...FINAL, at('habille.mp4')], between(65, 92, total));
         picture = at('habille.mp4');
       }
 
       // mixage
-      step('son');
+      step('son', picture === at('joint.mp4') ? 70 : 92);
       const inputs = ['-i', picture, '-i', at('plans.wav')], filters = [], mix = [], ducked = [], keys = [];
       const FORMAT = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
       let n = 2;
@@ -382,12 +386,12 @@ module.exports = function montage(ctx) {
       const master = [o.normalize && 'loudnorm=I=-16:TP=-1.5,aresample=48000', 'alimiter=limit=0.95'].filter(Boolean).join(',');
       filters.push(`${sources.join('')}amix=inputs=${sources.length}:duration=first:normalize=0,${master}[a]`);
       const output = path.join(filmStore.folder, `film-${film.id}.mp4`);
-      await ffmpeg([...inputs, '-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-b:a', '160k', '-t', t3(total), '-movflags', '+faststart', output]);
+      await ffmpeg([...inputs, '-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-ar', '48000', '-b:a', '160k', '-t', t3(total), '-movflags', '+faststart', output], between(film.percent, 99, total));
       if (film.deleted) fs.rmSync(output, { force: true });
       else { film.file = `film-${film.id}.mp4`; film.duration = Math.round(total); film.size = Math.round(fs.statSync(output).size / 1e5) / 10; await makePoster(filmStore.folder, film); }
       film.status = 'prêt';
     } catch (e) { film.status = 'échec'; film.error = e.message; console.error('Montage', e.message); }
-    delete film.progress;
+    delete film.progress; delete film.percent;
     fs.rmSync(tmp, { recursive: true, force: true });
     filmStore.save();
   }

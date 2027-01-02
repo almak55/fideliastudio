@@ -1190,8 +1190,15 @@ const films = filmStore.list;
 for (const x of films) if (x.status === 'en cours') x.status = 'interrompu';
 for (const d of fs.readdirSync(filmStore.folder)) if (d.startsWith('tmp-')) fs.rmSync(path.join(filmStore.folder, d), { recursive: true, force: true }); // restes d'un redémarrage
 
-const ffmpeg = args => new Promise((resolve, reject) => execFile(FFMPEG, ['-hide_banner', '-nostdin', '-y', ...args],
-  { maxBuffer: 20e6, timeout: 20 * 60e3 }, (err, out, log) => err ? reject(new Error('Montage impossible : ' + String(log).trim().split('\n').slice(-2).join(' '))) : resolve(log)));
+// onTime reçoit la durée déjà traitée (secondes), pour la jauge d'avancement
+const ffmpeg = (args, onTime) => new Promise((resolve, reject) => {
+  const child = execFile(FFMPEG, ['-hide_banner', '-nostdin', '-y', ...args],
+    { maxBuffer: 20e6, timeout: 20 * 60e3 }, (err, out, log) => err ? reject(new Error('Montage impossible : ' + String(log).trim().split('\n').slice(-2).join(' '))) : resolve(log));
+  if (onTime) child.stderr.on('data', data => {
+    const m = [...String(data).matchAll(/time=(\d+):(\d+):([\d.]+)/g)].pop();
+    if (m) onTime(m[1] * 3600 + m[2] * 60 + Number(m[3]));
+  });
+});
 // « ffmpeg -i » sans sortie échoue toujours, mais décrit le fichier
 const probe = file => new Promise(resolve => execFile(FFMPEG, ['-hide_banner', '-i', file], (err, out, log) => {
   const d = String(log).match(/Duration: (\d+):(\d+):([\d.]+)/);
@@ -1316,7 +1323,7 @@ async function makeClip(film, tmp, shots, aspect) {
       for (const [n, photo] of p.photos.entries()) todo.push({ photo, sound: at(`son${i}.mp3`), out: at(`v${i}-${n}.mp4`), seconds: p.to - p.from });
     }
     let done = 0, failure;
-    const step = () => { film.progress = `en cours : mini-vidéo ${done} sur ${todo.length}`; filmStore.save(); };
+    const step = () => { film.progress = `en cours : mini-vidéo ${done} sur ${todo.length}`; film.percent = Math.round(5 + 75 * done / (todo.length || 1)); filmStore.save(); };
     step();
     const queue = [...todo];
     await Promise.all([1, 2, 3].map(async () => {
@@ -1333,9 +1340,10 @@ async function makeClip(film, tmp, shots, aspect) {
     if (film.deleted) return;
 
     // 2. montage : chaque séquence à sa durée exacte, pour rester calé sur la chanson
-    film.progress = 'en cours : montage'; filmStore.save();
+    film.progress = 'en cours : montage'; film.percent = 80; filmStore.save();
     const list = [];
     for (const [i, p] of shots.entries()) {
+      film.percent = Math.round(80 + 16 * i / shots.length);
       const frames = Math.round(p.to * 25) - Math.round(p.from * 25), out = at(`p${i}.mp4`);
       const sources = p.who === 'instrumental' ? p.photos : p.photos.map((_, n) => at(`v${i}-${n}.mp4`));
       const rate = p.who === 'instrumental' ? '' : ',fps=25'; // une image fixe n'a pas de cadence
@@ -1356,7 +1364,7 @@ async function makeClip(film, tmp, shots, aspect) {
     film.status = 'prêt';
   } catch (e) { film.status = 'échec'; film.error = e.message; }
   finally {
-    film.cost = Math.max(0, Math.round(film.cost * 100) / 100); delete film.progress;
+    film.cost = Math.max(0, Math.round(film.cost * 100) / 100); delete film.progress; delete film.percent;
     fs.rmSync(tmp, { recursive: true, force: true });
     filmStore.save();
   }

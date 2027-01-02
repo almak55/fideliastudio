@@ -55,6 +55,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0}
 /* smartphones : deux colonnes, cartes compactes */
 @media(max-width:600px){.grid.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid.wide>.card>img,.grid.wide>.card>video,.grid.wide>.card>.thumb{height:100px}.grid.wide>.card span{padding:8px}.grid.wide>.card b{font-size:.85rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.grid.wide>.card small{font-size:.72rem}}
 .card>.thumb{display:flex;align-items:center;justify-content:center;font-weight:800;color:#f6d071}
+.card>.thumb.film-wait{flex-direction:column;gap:4px}.film-wait .ring{display:grid;place-items:center;width:62px;height:62px;flex:none;border-radius:50%;background:radial-gradient(closest-side,#05060a 76%,transparent 78%),conic-gradient(#f6c760 calc(var(--p)*1%),#3a3322 0)}.film-wait .ring b{margin:0;font-style:normal;font-size:.85rem;color:#fff}.film-wait em{font-style:normal;font-size:.72rem}
 .card span{display:block;padding:10px 12px}
 .xrow{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #ffffff1a}.xrow>span{flex:1;min-width:0;overflow-wrap:anywhere}.xrow>div{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.xrow>div p{margin:0;text-align:right}.xrow>div button{display:flex;align-items:center;gap:6px}.xrow>div .ic{width:18px;height:18px}.xrow>input{width:22px;height:22px;min-height:0;flex:none;accent-color:#e3ab48}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}.duo label{display:flex;flex-direction:column;gap:6px;min-width:0}.duo input{max-width:100%}.duo img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px}
@@ -812,10 +813,20 @@ const songItem = m => ({
 });
 const filmItem = f => ({
   del: '/api/montage/supprimer', id: f.id, title: f.title, text: f.file ? `${f.duration} s · ${f.size} Mo${f.cost ? ` · ${prix(f.cost, 2)}` : ''}` : f.progress || f.status, search: f.title, file: f.file && `/montages/${f.file}`, name: f.file,
-  thumb: () => f.poster ? el('img', { src: `/montages/${f.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: f.file ? '▶ Film' : f.status }),
+  thumb: () => f.status === 'en cours' ? filmGauge(f) : f.poster ? el('img', { src: `/montages/${f.poster}`, alt: '', loading: 'lazy' }) : el('span', { className: 'thumb', textContent: f.file ? '▶ Film' : f.status }),
   show() { open(f.title, f.file && el('video', { src: `/montages/${f.file}`, controls: true, playsInline: true }), f.note && el('p', { className: 'msg', textContent: f.note }), f.error && el('p', { className: 'msg', textContent: f.error }),
     el('div', { className: 'row' }, f.file && link(`/montages/${f.file}`, f.file), button('Supprimer', () => remove('/api/montage/supprimer', f.id, 'ce film'), 'danger'))); },
 });
+// jauge d'avancement d'un film en cours de montage
+function filmGauge(f) {
+  const percent = f.percent || 0, ring = el('i', { className: 'ring' }, el('b', { textContent: `${percent} %` }));
+  ring.style.setProperty('--p', percent);
+  const box = el('span', { className: 'thumb film-wait' }, ring, el('em', { textContent: percent ? 'en cours' : 'en attente' }));
+  box.dataset.film = f.id;
+  box.setAttribute('role', 'progressbar'); box.setAttribute('aria-label', `Avancement de ${f.title}`);
+  box.setAttribute('aria-valuemin', 0); box.setAttribute('aria-valuemax', 100); box.setAttribute('aria-valuenow', percent);
+  return box;
+}
 // une vidéo issue d'un scénario porte le numéro et le titre de sa séquence
 function videoName(j) {
   for (const s of state.scripts) {
@@ -1394,7 +1405,19 @@ setInterval(async () => {
     const waiting = ['photos', 'songs', 'films', 'media', 'transcripts'].filter(k => state[k].some(p => p.status === 'en cours'));
     if (waiting.length) { const now = await api('/api/etat'); changed = waiting.some(k => now[k].some(p => state[k].find(x => x.id === p.id)?.status !== p.status)); }
     for (const j of state.jobs.filter(j => j.status === 'en cours' && j.requestId)) changed = (await api('/api/sequence/' + j.id)).status !== 'en cours' || changed;
-    if (waiting.includes('films')) { const now = await api('/api/etat'); changed ||= now.films.some(f => state.films.find(x => x.id === f.id)?.progress !== f.progress); }
+    if (waiting.includes('films') && !changed) { // la jauge avance sans reconstruire l'écran
+      const now = await api('/api/etat');
+      for (const f of now.films) {
+        const old = state.films.find(x => x.id === f.id);
+        if (old?.status !== 'en cours' || f.status !== 'en cours') continue;
+        Object.assign(old, { progress: f.progress, percent: f.percent });
+        for (const box of document.querySelectorAll(`[data-film="${f.id}"]`)) {
+          const text = box.closest('.card')?.querySelector('small');
+          if (text) text.textContent = f.progress || f.status;
+          box.replaceWith(filmGauge(old));
+        }
+      }
+    }
     if (changed) await load();
   } catch (e) { $('msg').textContent = e.message; }
   busy = false;

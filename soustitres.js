@@ -120,11 +120,13 @@ module.exports = function subtitles(ctx) {
       await ffmpeg(['-filter_threads', '1', '-filter_complex_threads', '1', '-threads', '1', '-protocol_whitelist', 'file', '-i', file, '-threads', '1', '-f', 'concat', '-safe', '0', '-i', path.join(tmp, 'liste.txt'),
         '-filter_complex', `[1:v]format=rgba,scale=${info.width}:${height}[s];[0:v][s]overlay=0:${y}:eof_action=pass,format=yuv420p[v]`, '-map', '[v]', '-map', '0:a:0?',
         '-c:v', 'libx264', '-profile:v', 'main', '-preset', 'veryfast', '-crf', '22', '-x264-params', 'rc-lookahead=10:sync-lookahead=0', '-threads', '2',
-        '-c:a', 'aac', '-ar', '48000', '-b:a', '160k', '-movflags', '+faststart', '-t', info.duration.toFixed(2), output]);
+        '-c:a', 'aac', '-ar', '48000', '-b:a', '160k', '-movflags', '+faststart', '-t', info.duration.toFixed(2), output],
+        time => { film.percent = Math.max(film.percent || 0, Math.min(99, Math.round(100 * time / info.duration))); });
       if (film.deleted) fs.rmSync(output, { force: true });
       else { film.file = `film-${film.id}.mp4`; film.duration = Math.round(info.duration); film.size = Math.round(fs.statSync(output).size / 1e5) / 10; await makePoster(filmStore.folder, film); }
       film.status = 'prêt';
     } catch (e) { film.status = 'échec'; film.error = e.message; console.error('Sous-titrage', e.message); }
+    delete film.percent;
     fs.rmSync(tmp, { recursive: true, force: true });
     filmStore.save();
   }
